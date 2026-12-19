@@ -30,6 +30,8 @@ form{width:min(460px,92vw);display:grid;gap:14px;padding:28px;border:1px solid #
 h1{margin:0;font-size:22px} label{display:grid;gap:5px;font-size:13px;opacity:.9}
 input[type=text],input[type=password]{font:inherit;padding:9px 11px;border:1px solid #8886;border-radius:8px;background:transparent;color:inherit}
 .row{display:flex;gap:8px;align-items:center;font-size:14px} button{font:inherit;padding:10px;border:0;border-radius:8px;background:var(--a);color:#fff;cursor:pointer}
+.keyrow{display:flex;gap:6px}.keyrow input{flex:1;font-family:ui-monospace,Consolas,monospace}
+button.small{padding:6px 10px;background:transparent;color:inherit;border:1px solid #8886;font-size:13px}
 .err{color:#d43c3c}.ok{color:#1f9d55}.hint{font-size:12px;opacity:.7;margin:0}
 </style></head><body>
 <form method="post">
@@ -37,7 +39,9 @@ input[type=text],input[type=password]{font:inherit;padding:9px 11px;border:1px s
 {{if .Err}}<p class="err">{{.Err}}</p>{{end}}{{if .OK}}<p class="ok">Gespeichert und verbunden als „{{.User}}“. Du kannst dieses Fenster schließen.</p>{{end}}
 <label>Kopplungs-Link (optional, ersetzt Server + Schlüssel)<input type="text" name="link" placeholder="wurmloch://pair?..."></label>
 <label>Server<input type="text" name="server" value="{{.C.Server}}" placeholder="https://clip.example.com"></label>
-<label>Schlüssel<input type="password" name="key" value="{{.C.Key}}" placeholder="xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx" autocomplete="off"></label>
+<label>Schlüssel (wie ein Passwort behandeln)
+<span class="keyrow"><input type="password" id="key" name="key" value="{{.C.Key}}" placeholder="xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx" autocomplete="off" spellcheck="false">
+<button type="button" class="small" id="show">Anzeigen</button><button type="button" class="small" id="copy">Kopieren</button></span></label>
 <label>Name dieses Geräts<input type="text" name="name" value="{{.C.DeviceName}}" maxlength="60"></label>
 <label>Download-Ordner<input type="text" name="dl" value="{{.Downloads}}"></label>
 <div class="row"><input type="checkbox" name="send" id="s" {{if .C.AutoSend}}checked{{end}}><label for="s">Kopierten Text automatisch senden</label></div>
@@ -45,7 +49,25 @@ input[type=text],input[type=password]{font:inherit;padding:9px 11px;border:1px s
 <p class="hint">Inhalte, die Passwort-Manager als vertraulich markieren, werden nie automatisch gesendet.</p>
 <p class="hint">Konfiguration: {{.Path}}</p>
 <button type="submit">Speichern &amp; verbinden</button>
-</form></body></html>`))
+</form>
+<script>
+const k = document.getElementById('key'), show = document.getElementById('show'), copy = document.getElementById('copy');
+let t;
+show.onclick = () => {
+  const vis = k.type === 'password';
+  k.type = vis ? 'text' : 'password';
+  show.textContent = vis ? 'Verbergen' : 'Anzeigen';
+  clearTimeout(t);
+  if (vis) t = setTimeout(() => { k.type = 'password'; show.textContent = 'Anzeigen'; }, 20000);
+};
+copy.onclick = async () => {
+  try { await navigator.clipboard.writeText(k.value); }
+  catch (e) { const ty = k.type; k.type = 'text'; k.select(); document.execCommand('copy'); k.type = ty; }
+  copy.textContent = 'Kopiert ✓';
+  setTimeout(() => copy.textContent = 'Kopieren', 1500);
+};
+</script>
+</body></html>`))
 
 func (s *SettingsUI) URL() (string, error) {
 	s.once.Do(func() {

@@ -179,3 +179,16 @@ func defaultDownloads() string {
 	}
 	return filepath.Join(home, "Downloads")
 }
+
+// MaskKey shows only the first and last four characters of a key.
+func MaskKey(k string) string {
+	if len(k) < 12 {
+		return strings.Repeat("•", len(k))
+	}
+	return k[:4] + strings.Repeat("•", 4) + "-••••-••••-••••-••••" + k[len(k)-4:]
+}
+
+// PairLink builds the wurmloch://pair link other devices can be set up with.
+func PairLink(server, key string) string {
+	return "wurmloch://pair?server=" + url.QueryEscape(server) + "&key=" + url.QueryEscape(key)
+}

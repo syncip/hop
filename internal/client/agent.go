@@ -114,7 +114,8 @@ func (a *Agent) poll() {
 		return
 	}
 	a.lastSeen = text
-	skip := !a.API.Cfg.AutoSend || strings.TrimSpace(text) == "" || text == a.lastSynced || len(text) > a.maxText
+	skip := !a.API.Cfg.AutoSend || strings.TrimSpace(text) == "" || text == a.lastSynced || len(text) > a.maxText ||
+		ContainsKey(text, a.API.Cfg.Key) // never leak the own key into the shared clipboard
 	a.mu.Unlock()
 	if skip || ClipboardIsSensitive() {
 		return
@@ -212,4 +213,10 @@ func (a *Agent) handle(ev Event) {
 		a.mu.Unlock()
 		a.changed()
 	}
+}
+
+// ContainsKey reports whether text contains the user's key (case-insensitive).
+func ContainsKey(text, key string) bool {
+	key = strings.ToLower(strings.TrimSpace(key))
+	return key != "" && strings.Contains(strings.ToLower(text), key)
 }

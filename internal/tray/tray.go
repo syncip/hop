@@ -69,6 +69,12 @@ type app struct {
 	mSettings *systray.MenuItem
 	mQuit     *systray.MenuItem
 
+	mKey       *systray.MenuItem
+	mKeyShow   *systray.MenuItem
+	mKeyCopy   *systray.MenuItem
+	mLinkCopy  *systray.MenuItem
+	keyVisible bool
+
 	mUpdate      *systray.MenuItem
 	mUpdateAuto  *systray.MenuItem
 	mUpdateCheck *systray.MenuItem
@@ -138,6 +144,11 @@ func (a *app) onReady() {
 	a.mAutoRecv = systray.AddMenuItemCheckbox("Empfangenen Text automatisch einfügen", "", a.cfg.AutoReceive)
 	startLabel := "Beim Anmelden starten"
 	a.mAutostrt = systray.AddMenuItemCheckbox(startLabel, "", client.AutostartEnabled())
+	a.mKey = systray.AddMenuItem("", "Dein Schlüssel (UUID) – wie ein Passwort behandeln")
+	a.mKeyShow = a.mKey.AddSubMenuItem("Schlüssel anzeigen", "")
+	a.mKeyCopy = a.mKey.AddSubMenuItem("Schlüssel kopieren", "")
+	a.mLinkCopy = a.mKey.AddSubMenuItem("Kopplungs-Link kopieren", "Zum Einrichten weiterer Geräte (wurmloch pair LINK)")
+	a.renderKey()
 	a.mSettings = systray.AddMenuItem("Einstellungen …", "")
 	systray.AddSeparator()
 	about := systray.AddMenuItem("Wurmloch "+version.Version+portableNote(), "")
@@ -203,6 +214,20 @@ func (a *app) loop() {
 			setChecked(a.mAutostrt, client.AutostartEnabled())
 		case <-a.mSettings.ClickedCh:
 			a.openSettings()
+		case <-a.mKeyShow.ClickedCh:
+			a.keyVisible = !a.keyVisible
+			a.renderKey()
+			if a.keyVisible {
+				go func() { // hide again automatically
+					time.Sleep(20 * time.Second)
+					a.keyVisible = false
+					a.renderKey()
+				}()
+			}
+		case <-a.mKeyCopy.ClickedCh:
+			a.copySecret(a.cfg.Key, "Schlüssel kopiert")
+		case <-a.mLinkCopy.ClickedCh:
+			a.copySecret(client.PairLink(a.cfg.Server, a.cfg.Key), "Kopplungs-Link kopiert")
 		case <-a.mUpdate.ClickedCh:
 			go a.installUpdate()
 		case <-a.mUpdateCheck.ClickedCh:
@@ -251,7 +276,39 @@ func (a *app) start() {
 	go ag.Run(ctx)
 }
 
+// renderKey shows the key masked (first and last 4 characters) or in full.
+func (a *app) renderKey() {
+	if !a.cfg.Configured() {
+		a.mKey.Hide()
+		return
+	}
+	a.mKey.Show()
+	if a.keyVisible {
+		a.mKey.SetTitle("Schlüssel: " + a.cfg.Key)
+		a.mKeyShow.SetTitle("Schlüssel verbergen")
+	} else {
+		a.mKey.SetTitle("Schlüssel: " + client.MaskKey(a.cfg.Key))
+		a.mKeyShow.SetTitle("Schlüssel anzeigen")
+	}
+}
+
+// copySecret puts text into the clipboard without auto-sending it to the Wurmloch.
+func (a *app) copySecret(text, msg string) {
+	var err error
+	if ag := a.currentAgent(); ag != nil {
+		err = ag.CopyToClipboard(text)
+	} else {
+		err = client.WriteClipboard(text)
+	}
+	if err != nil {
+		client.Notify("Wurmloch", "Kopieren fehlgeschlagen: "+err.Error())
+		return
+	}
+	client.Notify("Wurmloch", msg)
+}
+
 func (a *app) restart() {
+	a.renderKey()
 	setChecked(a.mAutoSend, a.cfg.AutoSend)
 	setChecked(a.mAutoRecv, a.cfg.AutoReceive)
 	a.start()

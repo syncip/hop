@@ -137,6 +137,10 @@ Unter Windows heißt das Kommandozeilen-Programm `wurmloch-cli`.
 
 ---
 
+## Schlüssel anzeigen
+
+Im Tray-Menü steht der eigene Schlüssel maskiert (`25dc••••-…-••••d623`). Darunter: *Schlüssel anzeigen* (blendet ihn für 20 Sekunden ein), *Schlüssel kopieren* und *Kopplungs-Link kopieren* (zum Einrichten weiterer Geräte). In den *Einstellungen* gibt es dieselben Knöpfe neben dem Schlüsselfeld. Kopierte Schlüssel werden nie automatisch in die geteilte Zwischenablage gesendet.
+
 ## Updates
 
 Alle Clients prüfen automatisch (beim Start und alle 12 Stunden) auf neue Versionen in den GitHub Releases und bieten das Update an:
