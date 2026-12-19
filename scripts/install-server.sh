@@ -104,7 +104,8 @@ WURMLOCH_DATA=$DATA
 WURMLOCH_PUBLIC_URL=$PUBLIC_URL
 # Wie lange Inhalte im Wurmloch bleiben (Standard) und maximal bleiben dürfen.
 WURMLOCH_TTL=24h
-WURMLOCH_MAX_TTL=168h
+# 0 = unbegrenzt („nie löschen“ wählbar), z.B. 168h = höchstens 7 Tage.
+WURMLOCH_MAX_TTL=0
 # Maximale Dateigröße in MB und maximale Anzahl Inhalte pro Nutzer.
 WURMLOCH_MAX_FILE_MB=500
 WURMLOCH_MAX_ITEMS=300

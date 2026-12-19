@@ -1,8 +1,11 @@
 package client
 
 import (
+	"errors"
+
 	"crypto/rand"
 	"encoding/hex"
+	"github.com/syncip/wurmloch/internal/hotkey"
 	"html/template"
 	"net"
 	"net/http"
@@ -32,6 +35,8 @@ input[type=text],input[type=password]{font:inherit;padding:9px 11px;border:1px s
 .row{display:flex;gap:8px;align-items:center;font-size:14px} button{font:inherit;padding:10px;border:0;border-radius:8px;background:var(--a);color:#fff;cursor:pointer}
 .keyrow{display:flex;gap:6px}.keyrow input{flex:1;font-family:ui-monospace,Consolas,monospace}
 button.small{padding:6px 10px;background:transparent;color:inherit;border:1px solid #8886;font-size:13px}
+fieldset{border:1px solid #8884;border-radius:10px;display:grid;gap:10px;padding:10px 12px}legend{font-size:13px;opacity:.8;padding:0 4px}
+.hk{cursor:pointer}.hk:focus{outline:2px solid var(--a)}
 .err{color:#d43c3c}.ok{color:#1f9d55}.hint{font-size:12px;opacity:.7;margin:0}
 </style></head><body>
 <form method="post">
@@ -44,8 +49,22 @@ button.small{padding:6px 10px;background:transparent;color:inherit;border:1px so
 <button type="button" class="small" id="show">Anzeigen</button><button type="button" class="small" id="copy">Kopieren</button></span></label>
 <label>Name dieses Geräts<input type="text" name="name" value="{{.C.DeviceName}}" maxlength="60"></label>
 <label>Download-Ordner<input type="text" name="dl" value="{{.Downloads}}"></label>
-<div class="row"><input type="checkbox" name="send" id="s" {{if .C.AutoSend}}checked{{end}}><label for="s">Kopierten Text automatisch senden</label></div>
+<fieldset><legend>Ins Wurmloch senden</legend>
+<div class="row"><input type="radio" name="send" value="auto" id="sa" {{if .C.AutoSend}}checked{{end}}><label for="sa">Automatisch bei jedem Kopieren (Strg+C)</label></div>
+<div class="row"><input type="radio" name="send" value="key" id="sk" {{if not .C.AutoSend}}checked{{end}}><label for="sk">Nur per Tastenkürzel oder Tray-Menü</label></div>
+{{if .Hotkeys}}
+<label>Tastenkürzel „Markierung ins Wurmloch“ <span class="hint">(kopiert die Markierung und sendet sie)</span>
+<span class="keyrow"><input type="text" class="hk" name="hk_send" value="{{.HKSend}}" placeholder="aus" readonly><button type="button" class="small hkclear">Aus</button></span></label>
+<label>Tastenkürzel „Neuesten Text aus dem Wurmloch holen“
+<span class="keyrow"><input type="text" class="hk" name="hk_recv" value="{{.HKRecv}}" placeholder="aus" readonly><button type="button" class="small hkclear">Aus</button></span></label>
+<p class="hint">Ins Feld klicken und die gewünschte Kombination drücken (mit Strg, Alt oder Win). Belegte Kombinationen werden beim Speichern erkannt. Vorschlag: Strg+Alt+C / Strg+Alt+V.</p>
+{{else}}
+<p class="hint">Tastenkürzel: in den Tastatur-Einstellungen des Desktops z. B. <code>wurmloch send</code> (Zwischenablage senden) und <code>wurmloch get --clip</code> (neuesten Text holen) auf eine Tastenkombination legen.</p>
+{{end}}
+</fieldset>
 <div class="row"><input type="checkbox" name="recv" id="r" {{if .C.AutoReceive}}checked{{end}}><label for="r">Empfangenen Text automatisch in die Zwischenablage</label></div>
+<div class="row"><input type="checkbox" name="mask" id="mk" {{if not .C.ShowSecrets}}checked{{end}}><label for="mk">Mögliche Passwörter verdeckt anzeigen</label></div>
+<div class="row"><input type="checkbox" name="popup" id="pp" {{if not .C.NoClipPopup}}checked{{end}}><label for="pp">Kurzes Popup, wenn Text gesendet oder empfangen wurde</label></div>
 <p class="hint">Inhalte, die Passwort-Manager als vertraulich markieren, werden nie automatisch gesendet.</p>
 <p class="hint">Konfiguration: {{.Path}}</p>
 <button type="submit">Speichern &amp; verbinden</button>
@@ -60,6 +79,20 @@ show.onclick = () => {
   clearTimeout(t);
   if (vis) t = setTimeout(() => { k.type = 'password'; show.textContent = 'Anzeigen'; }, 20000);
 };
+const names = { Control: "", Alt: "", Shift: "", Meta: "", OS: "", " ": "Leertaste", Insert: "Einfg", Home: "Pos1", End: "Ende", PageUp: "BildAuf", PageDown: "BildAb", Pause: "Pause" };
+for (const f of document.querySelectorAll(".hk")) {
+  f.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") return;
+    e.preventDefault();
+    if (e.key === "Escape") { f.blur(); return; }
+    if (e.key === "Backspace" || e.key === "Delete") { f.value = "aus"; return; }
+    let k = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : /^F\d+$/.test(e.key) ? e.key : names[e.key];
+    if (k === undefined || k === "") return; // modifier alone or unsupported key
+    if (!(e.ctrlKey || e.altKey || e.metaKey)) { f.value = "mit Strg, Alt oder Win kombinieren"; return; }
+    f.value = [e.ctrlKey && "Strg", e.altKey && "Alt", e.shiftKey && "Umschalt", e.metaKey && "Win", k].filter(Boolean).join("+");
+  });
+}
+for (const b of document.querySelectorAll(".hkclear")) b.onclick = () => { b.previousElementSibling.value = "aus"; };
 copy.onclick = async () => {
   try { await navigator.clipboard.writeText(k.value); }
   catch (e) { const ty = k.type; k.type = 'text'; k.select(); document.execCommand('copy'); k.type = ty; }
@@ -88,7 +121,8 @@ func (s *SettingsUI) URL() (string, error) {
 }
 
 func (s *SettingsUI) handle(w http.ResponseWriter, r *http.Request) {
-	data := map[string]any{"C": s.Cfg, "Path": s.Cfg.Path(), "Downloads": s.Cfg.Downloads()}
+	data := map[string]any{"C": s.Cfg, "Path": s.Cfg.Path(), "Downloads": s.Cfg.Downloads(),
+		"Hotkeys": hotkey.Supported(), "HKSend": orOff(s.Cfg.SendHotkey()), "HKRecv": orOff(s.Cfg.ReceiveHotkey())}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodPost {
@@ -110,8 +144,24 @@ func (s *SettingsUI) handle(w http.ResponseWriter, r *http.Request) {
 		if n := strings.TrimSpace(r.FormValue("name")); n != "" {
 			c.DeviceName = n
 		}
-		c.AutoSend = r.FormValue("send") != ""
+		c.AutoSend = r.FormValue("send") == "auto"
+		c.ShowSecrets = r.FormValue("mask") == ""
+		if hotkey.Supported() {
+			var hkErr error
+			c.HotkeySend, hkErr = s.checkHotkey(r.FormValue("hk_send"), s.Cfg.SendHotkey(), DefaultHotkeySend)
+			if hkErr == nil {
+				c.HotkeyReceive, hkErr = s.checkHotkey(r.FormValue("hk_recv"), s.Cfg.ReceiveHotkey(), DefaultHotkeyReceive)
+			}
+			if hkErr == nil && c.SendHotkey() != "" && c.SendHotkey() == c.ReceiveHotkey() {
+				hkErr = errors.New("beide Tastenkürzel sind gleich")
+			}
+			if hkErr != nil && err == nil {
+				err = hkErr
+				data["HKSend"], data["HKRecv"] = r.FormValue("hk_send"), r.FormValue("hk_recv")
+			}
+		}
 		c.AutoReceive = r.FormValue("recv") != ""
+		c.NoClipPopup = r.FormValue("popup") == ""
 		if dl := strings.TrimSpace(r.FormValue("dl")); dl != "" && dl != defaultDownloads() {
 			c.DownloadDir = dl
 		} else {
@@ -123,7 +173,7 @@ func (s *SettingsUI) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			data["C"] = &c
-			data["Err"] = "Verbindung fehlgeschlagen: " + err.Error()
+			data["Err"] = "Nicht gespeichert: " + err.Error()
 			_ = settingsTpl.Execute(w, data)
 			return
 		}
@@ -139,4 +189,33 @@ func (s *SettingsUI) handle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = settingsTpl.Execute(w, data)
+}
+
+func orOff(v string) string {
+	if v == "" {
+		return HotkeyOff
+	}
+	return v
+}
+
+// checkHotkey validates a shortcut from the form and returns the value to store.
+// A combination this client already holds counts as free.
+func (s *SettingsUI) checkHotkey(v, current, def string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" || strings.EqualFold(v, HotkeyOff) {
+		return HotkeyOff, nil
+	}
+	c, err := hotkey.Parse(v)
+	if err != nil {
+		return "", err
+	}
+	if c.Text != current {
+		if err := hotkey.Check(c); err != nil {
+			return "", err
+		}
+	}
+	if c.Text == def {
+		return "", nil
+	}
+	return c.Text, nil
 }

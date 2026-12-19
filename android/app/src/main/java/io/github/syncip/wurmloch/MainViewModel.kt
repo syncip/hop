@@ -34,6 +34,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var updateProgress by mutableStateOf<Float?>(null)
         private set
 
+    var maskSecrets by mutableStateOf(Prefs(app).maskSecrets)
+
     val items = mutableStateListOf<Item>()
     val devices = mutableStateListOf<Device>()
 
@@ -55,6 +57,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     Clip.write(getApplication(), ev.item.text)
                 }
             }
+            is LiveEvent.Updated -> items.indexOfFirst { it.id == ev.item.id }.takeIf { it >= 0 }?.let { items[it] = ev.item }
             is LiveEvent.Deleted -> items.removeAll { it.id in ev.ids }
             is LiveEvent.Devices -> devices.replaceAllWith(ev.devices)
         }

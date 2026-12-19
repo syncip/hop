@@ -25,6 +25,13 @@ type Config struct {
 	DownloadDir string `json:"download_dir,omitempty"`
 	// NoUpdateCheck disables the automatic check for new versions.
 	NoUpdateCheck bool `json:"no_update_check,omitempty"`
+	// NoClipPopup disables the small popup shown when the clipboard was synced.
+	NoClipPopup bool `json:"no_clip_popup,omitempty"`
+	// ShowSecrets shows texts that look like passwords in clear (default: masked).
+	ShowSecrets bool `json:"show_secrets,omitempty"`
+	// Global shortcuts (Windows): "" = default, "aus" = off.
+	HotkeySend    string `json:"hotkey_send,omitempty"`
+	HotkeyReceive string `json:"hotkey_receive,omitempty"`
 
 	path string
 }
@@ -191,4 +198,27 @@ func MaskKey(k string) string {
 // PairLink builds the wurmloch://pair link other devices can be set up with.
 func PairLink(server, key string) string {
 	return "wurmloch://pair?server=" + url.QueryEscape(server) + "&key=" + url.QueryEscape(key)
+}
+
+// Default global shortcuts. Strg+Alt is AltGr on German keyboards, but AltGr+C/V type nothing.
+const (
+	DefaultHotkeySend    = "Strg+Alt+C"
+	DefaultHotkeyReceive = "Strg+Alt+V"
+	HotkeyOff            = "aus"
+)
+
+// SendHotkey returns the shortcut that copies the selection into the Wurmloch ("" = off).
+func (c *Config) SendHotkey() string { return hotkeyOr(c.HotkeySend, DefaultHotkeySend) }
+
+// ReceiveHotkey returns the shortcut that puts the newest Wurmloch text into the clipboard ("" = off).
+func (c *Config) ReceiveHotkey() string { return hotkeyOr(c.HotkeyReceive, DefaultHotkeyReceive) }
+
+func hotkeyOr(v, def string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return def
+	case HotkeyOff, "off", "-":
+		return ""
+	}
+	return strings.TrimSpace(v)
 }

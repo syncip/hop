@@ -89,7 +89,7 @@ func main() {
 		watch(cfg)
 	case "open", "ui":
 		need(cfg)
-		check(client.OpenAppWindow(cfg.Server + "/#key=" + cfg.Key))
+		check(client.OpenClientWindow(cfg))
 	case "autostart":
 		on := len(rest) == 0 || rest[0] == "on" || rest[0] == "an"
 		check(client.SetAutostart(on))

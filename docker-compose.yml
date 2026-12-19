@@ -20,7 +20,7 @@ services:
       WURMLOCH_PUBLIC_URL: "${WURMLOCH_PUBLIC_URL:-}"
       # Standard- und maximale Lebensdauer eines Inhalts
       WURMLOCH_TTL: "${WURMLOCH_TTL:-24h}"
-      WURMLOCH_MAX_TTL: "${WURMLOCH_MAX_TTL:-168h}"
+      WURMLOCH_MAX_TTL: "${WURMLOCH_MAX_TTL:-0}"
       WURMLOCH_MAX_FILE_MB: "${WURMLOCH_MAX_FILE_MB:-500}"
       WURMLOCH_MAX_ITEMS: "${WURMLOCH_MAX_ITEMS:-300}"
     volumes:

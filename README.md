@@ -11,9 +11,11 @@ Selbst gehostet auf deinem eigenen Server, ohne Nutzerkonten – ein Schlüssel 
 ## Was kann Wurmloch?
 
 - **Geteilte Zwischenablage** – kopierter Text landet automatisch auf allen deinen Geräten (abschaltbar).
-- **Dateien kurzzeitig ablegen** – Inhalte verschwinden nach 24 Stunden (einstellbar: 10 Minuten bis 7 Tage).
+- **Dateien kurzzeitig ablegen** – Inhalte verschwinden nach 24 Stunden (einstellbar pro Nutzer und pro Inhalt: Minuten, Stunden, Tage oder nie).
 - **Überblick** – welche Geräte verbunden sind (live online/offline) und was gerade im Wurmloch liegt.
 - **Einfache Nutzerverwaltung** – jeder Nutzer hat einen eigenen Schlüssel (UUID) und ein eigenes Wurmloch. Kein Konto, kein Passwort.
+- **Öffentliche Links** – einzelne Texte oder Dateien per Link an Leute ohne Wurmloch weitergeben (jederzeit widerrufbar, endet mit dem Inhalt).
+- **Suchen & filtern** – nach Text, Dateiname oder Gerät; nur Texte, Dateien, Bilder oder geteilte Inhalte.
 - **Koppeln per QR-Code** – Handy-App scannt den Code aus der Weboberfläche, fertig.
 - **Passwort-Manager-sicher** – Inhalte, die KeePass, Bitwarden, KeePassXC & Co. als vertraulich markieren, werden nie automatisch gesendet.
 - **magic-wormhole-Gefühl auf der Kommandozeile** – `wurmloch send datei.zip` hier, `wurmloch get` dort.
@@ -137,6 +139,20 @@ Unter Windows heißt das Kommandozeilen-Programm `wurmloch-cli`.
 
 ---
 
+## Fenster, Einstellungen & Teilen
+
+- **Wurmloch öffnen** (Tray-Menü oder `wurmloch open`) öffnet ein kompaktes Fenster (440 × 720) unten rechts über der Taskleiste. Es nutzt Edge/Chrome im App-Modus mit eigenem Profil und zählt als dasselbe Gerät wie der Tray-Client.
+- **Bilder** werden direkt als Vorschau angezeigt; ein Klick (bzw. Tippen in der Android-App) öffnet sie groß – ohne Download. Herunterladen geht von dort aus.
+- **Mögliche Passwörter verdecken:** Texte, die wie Passwörter, Schlüssel oder Tokens aussehen (z. B. `Tr0ub4dor&3`, `ghp_…`, UUIDs), erscheinen als `••••` mit *anzeigen*-Knopf – im Browser, in der Android-App, im Tray-Menü und in Popups. Abschaltbar in den jeweiligen Einstellungen.
+- **Senden per Strg+C oder per Tastenkürzel (Windows):** In den Einstellungen wählst du, ob jeder kopierte Text automatisch ins Wurmloch geht oder nur auf Kommando. Globale Tastenkürzel (frei wählbar, Standard):
+  - **Strg+Alt+C** – kopiert die aktuelle Markierung und legt sie ins Wurmloch.
+  - **Strg+Alt+V** – holt den neuesten Text aus dem Wurmloch in die Zwischenablage (danach normal mit Strg+V einfügen).
+  Zum Ändern ins Feld klicken und die Kombination drücken; ist sie schon von einem anderen Programm belegt, sagt Wurmloch das beim Speichern. Unter Linux die Befehle `wurmloch send` bzw. `wurmloch get --clip` in den Tastatur-Einstellungen des Desktops auf ein Kürzel legen.
+- **Popup:** Wird Text gesendet oder empfangen und in die Zwischenablage übernommen, zeigt Windows (bzw. der Linux-Desktop) kurz einen lautlosen Hinweis. Abschaltbar im Tray-Menü unter *„Popup bei Zwischenablage-Sync“* oder in den Einstellungen.
+- Oben rechts steht, **wie viele Geräte gerade online** sind – ein Klick zeigt die Geräteliste.
+- **Einstellungen → Automatisch löschen:** Standard-Lebensdauer für neue Inhalte (Minuten, Stunden, Tage oder *nie*). Gilt für alle deine Geräte. Beim Senden lässt sich die Dauer einzeln wählen, bei vorhandenen Inhalten per Klick auf *„noch … Std.“*.
+- **Teilen:** erzeugt einen öffentlichen Link `https://dein-server/s/…` mit einer schlichten Download-Seite für Personen ohne Wurmloch. *Nicht teilen* macht den Link sofort ungültig.
+
 ## Schlüssel anzeigen
 
 Im Tray-Menü steht der eigene Schlüssel maskiert (`25dc••••-…-••••d623`). Darunter: *Schlüssel anzeigen* (blendet ihn für 20 Sekunden ein), *Schlüssel kopieren* und *Kopplungs-Link kopieren* (zum Einrichten weiterer Geräte). In den *Einstellungen* gibt es dieselben Knöpfe neben dem Schlüsselfeld. Kopierte Schlüssel werden nie automatisch in die geteilte Zwischenablage gesendet.
@@ -177,7 +193,7 @@ Schlüssel verloren oder ein Gerät verloren? `reset` erzeugt einen neuen Schlü
 | `WURMLOCH_LISTEN` | `:7420` | Adresse/Port (mit `--domain`: `127.0.0.1:7420` hinter Caddy) |
 | `WURMLOCH_PUBLIC_URL` | – | Öffentliche Adresse für QR-Codes, z. B. `https://clip.example.com` |
 | `WURMLOCH_TTL` | `24h` | Standard-Lebensdauer eines Inhalts |
-| `WURMLOCH_MAX_TTL` | `168h` | Längste wählbare Lebensdauer |
+| `WURMLOCH_MAX_TTL` | `0` | Längste wählbare Lebensdauer; `0` = unbegrenzt („nie löschen“ wählbar) |
 | `WURMLOCH_MAX_FILE_MB` | `500` | Maximale Dateigröße |
 | `WURMLOCH_MAX_ITEMS` | `300` | Maximale Anzahl Inhalte pro Nutzer (älteste fliegen raus) |
 | `WURMLOCH_DATA` | `/var/lib/wurmloch` | Datenverzeichnis |
@@ -193,7 +209,8 @@ Eigener Reverse-Proxy (nginx, Traefik …): auf `127.0.0.1:7420` weiterleiten, W
 - Über das Internet **immer HTTPS** verwenden (`--domain`), sonst gehen Schlüssel und Inhalte im Klartext über die Leitung.
 - Inhalte liegen unverschlüsselt auf dem Server (nur für den jeweiligen Nutzer abrufbar) und werden nach Ablauf gelöscht.
 - Download-Links von Dateien sind signiert und nur bis zum Ablauf des Inhalts gültig; sie enthalten nicht den Schlüssel.
-- Nach 20 falschen Schlüsseln pro Minute wird eine IP-Adresse vorübergehend gesperrt.
+- Öffentliche Links (`/s/…`) bestehen aus 128 Bit Zufall, werden nicht von Suchmaschinen indexiert und funktionieren nur, solange der Inhalt geteilt ist und existiert.
+- Nach 20 falschen Schlüsseln (bzw. ungültigen öffentlichen Links) pro Minute wird eine IP-Adresse vorübergehend gesperrt.
 
 ## Selbst bauen
 

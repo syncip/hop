@@ -2,10 +2,12 @@ package client
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // OpenURL opens a URL in the default browser.
@@ -20,27 +22,55 @@ func OpenURL(u string) error {
 	}
 }
 
-// OpenAppWindow opens a URL as a standalone app window (Edge/Chrome --app) if possible.
+// Size of the compact app window (in device-independent pixels).
+const appW, appH = 440, 720
+
+// OpenAppWindow opens a URL as a small standalone app window (Edge/Chrome --app)
+// in the lower right corner, falling back to the default browser.
 func OpenAppWindow(u string) error {
-	if runtime.GOOS == "windows" {
-		for _, p := range []string{
+	var browsers []string
+	switch runtime.GOOS {
+	case "windows":
+		browsers = []string{
 			filepath.Join(os.Getenv("ProgramFiles(x86)"), `Microsoft\Edge\Application\msedge.exe`),
 			filepath.Join(os.Getenv("ProgramFiles"), `Microsoft\Edge\Application\msedge.exe`),
 			filepath.Join(os.Getenv("ProgramFiles"), `Google\Chrome\Application\chrome.exe`),
 			filepath.Join(os.Getenv("LOCALAPPDATA"), `Google\Chrome\Application\chrome.exe`),
-		} {
-			if _, err := os.Stat(p); err == nil {
-				return hide(exec.Command(p, "--app="+u)).Start()
-			}
 		}
-	} else if runtime.GOOS == "linux" {
+	case "linux":
 		for _, b := range []string{"chromium", "chromium-browser", "google-chrome", "microsoft-edge"} {
 			if p, err := exec.LookPath(b); err == nil {
-				return exec.Command(p, "--app="+u).Start()
+				browsers = append(browsers, p)
 			}
 		}
 	}
+	for _, p := range browsers {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		args := []string{"--app=" + u, fmt.Sprintf("--window-size=%d,%d", appW, appH), "--no-first-run", "--no-default-browser-check"}
+		// A separate profile keeps the window small and independent of the normal browser
+		// (otherwise --window-size is ignored when the browser is already running).
+		if dir, err := os.UserCacheDir(); err == nil {
+			args = append(args, "--user-data-dir="+filepath.Join(dir, "Wurmloch", "window"))
+		}
+		if x, y, ok := cornerPosition(appW, appH); ok {
+			args = append(args, fmt.Sprintf("--window-position=%d,%d", x, y))
+		}
+		return hide(exec.Command(p, args...)).Start()
+	}
 	return OpenURL(u)
+}
+
+// OpenClientWindow opens the Wurmloch web UI for this client. The window uses
+// the client's own device id, so it counts as the same device.
+func OpenClientWindow(c *Config) error {
+	q := url.Values{}
+	q.Set("key", c.Key)
+	q.Set("device", c.DeviceID)
+	q.Set("name", c.DeviceName)
+	q.Set("platform", runtime.GOOS)
+	return OpenAppWindow(c.Server + "/#" + q.Encode())
 }
 
 // RevealFile shows a file in the file manager.
@@ -67,15 +97,45 @@ func Notify(title, msg string) {
 	}
 }
 
-func notifyWindows(title, msg string) {
+// NotifyClip shows a short, silent popup about a clipboard sync. A new popup
+// replaces the previous one instead of piling up in the notification center.
+func NotifyClip(title, msg string) {
+	switch runtime.GOOS {
+	case "windows":
+		notifyWindowsOpts(title, msg, true)
+	case "linux":
+		if p, err := exec.LookPath("notify-send"); err == nil {
+			_ = exec.Command(p, "-a", "Wurmloch", "-i", "edit-paste", "-t", "3000", "-u", "low",
+				"-h", "string:x-canonical-private-synchronous:wurmloch-clip", "-h", "int:transient:1", title, msg).Start()
+		}
+	}
+}
+
+// Snippet shortens text to one line for popups.
+func Snippet(text string, n int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if r := []rune(text); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return text
+}
+
+func notifyWindows(title, msg string) { notifyWindowsOpts(title, msg, false) }
+
+func notifyWindowsOpts(title, msg string, clip bool) {
+	audio, extra := "", ""
+	if clip {
+		audio = "<audio silent='true'/>"
+		extra = "$n.Tag = 'clip'; $n.Group = 'wurmloch'; $n.ExpirationTime = [DateTimeOffset]::Now.AddSeconds(30)\n"
+	}
 	ps := fmt.Sprintf(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
 $x = New-Object Windows.Data.Xml.Dom.XmlDocument
 $t = [Security.SecurityElement]::Escape(%s); $m = [Security.SecurityElement]::Escape(%s)
-$x.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$t</text><text>$m</text></binding></visual></toast>")
+$x.LoadXml("<toast duration='short'><visual><binding template='ToastGeneric'><text>$t</text><text>$m</text></binding></visual>%s</toast>")
 $n = [Windows.UI.Notifications.ToastNotification]::new($x)
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($n)`,
-		psQuote(title), psQuote(msg))
+%s[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($n)`,
+		psQuote(title), psQuote(msg), audio, extra)
 	_ = hide(exec.Command("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps)).Start()
 }
 

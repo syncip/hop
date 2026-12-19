@@ -11,6 +11,8 @@ import (
 
 func hide(c *exec.Cmd) *exec.Cmd { return c }
 
+func cornerPosition(w, h int) (int, int, bool) { return 0, 0, false }
+
 func autostartFile() string {
 	dir, err := os.UserConfigDir()
 	if err != nil {

@@ -12,6 +12,7 @@ import org.json.JSONObject
 
 sealed class LiveEvent {
     data class Added(val item: Item) : LiveEvent()
+    data class Updated(val item: Item) : LiveEvent()
     data class Deleted(val ids: List<String>) : LiveEvent()
     data class Devices(val devices: List<Device>) : LiveEvent()
     data class State(val online: Boolean, val error: String? = null) : LiveEvent()
@@ -69,6 +70,7 @@ class Live(private val api: Api, private val onEvent: (LiveEvent) -> Unit) {
 
     private fun parse(o: JSONObject): LiveEvent? = when (o.optString("type")) {
         "item.added" -> LiveEvent.Added(Item.from(o.getJSONObject("item")))
+        "item.updated" -> LiveEvent.Updated(Item.from(o.getJSONObject("item")))
         "items.deleted" -> {
             val a = o.getJSONArray("ids")
             LiveEvent.Deleted((0 until a.length()).map { a.getString(it) })

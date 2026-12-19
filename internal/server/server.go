@@ -41,7 +41,7 @@ type Config struct {
 	DataDir   string
 	PublicURL string        // e.g. https://clip.example.com (used for pairing links); derived from the request if empty
 	TTL       time.Duration // default lifetime of an item
-	MaxTTL    time.Duration // longest lifetime a client may request
+	MaxTTL    time.Duration // longest lifetime a client may request; 0 = unlimited ("never" allowed)
 	MaxFile   int64         // bytes
 	MaxText   int           // bytes
 	MaxItems  int           // per user
@@ -103,6 +103,12 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/info", s.handleInfo)
 	mux.HandleFunc("GET /api/v1/me", s.auth(s.handleMe))
+	mux.HandleFunc("PATCH /api/v1/me", s.auth(s.handleUpdateMe))
+	mux.HandleFunc("PATCH /api/v1/items/{id}", s.auth(s.handleUpdateItem))
+	mux.HandleFunc("POST /api/v1/items/{id}/share", s.auth(s.handleShare))
+	mux.HandleFunc("DELETE /api/v1/items/{id}/share", s.auth(s.handleUnshare))
+	mux.HandleFunc("GET /s/{token}", s.handleSharePage)
+	mux.HandleFunc("GET /s/{token}/dl", s.handleShareDownload)
 	mux.HandleFunc("GET /api/v1/items", s.auth(s.handleListItems))
 	mux.HandleFunc("POST /api/v1/items/text", s.auth(s.handleAddText))
 	mux.HandleFunc("POST /api/v1/items/file", s.auth(s.handleAddFile))
@@ -318,11 +324,17 @@ type itemJSON struct {
 	DeviceID    string    `json:"device_id,omitempty"`
 	DeviceName  string    `json:"device_name,omitempty"`
 	DownloadURL string    `json:"download_url,omitempty"`
+	Never       bool      `json:"never,omitempty"`     // does not expire
+	ShareURL    string    `json:"share_url,omitempty"` // public link (relative to the server), if shared
 }
 
 func (s *Server) itemOut(it store.Item) itemJSON {
 	o := itemJSON{ID: it.ID, Kind: it.Kind, Text: it.Text, FileName: it.FileName, Mime: it.Mime, Size: it.Size,
 		Created: it.Created, Expires: it.Expires, DeviceID: it.DeviceID, DeviceName: it.DeviceName}
+	o.Never = !it.Expires.Before(store.Never)
+	if it.ShareToken != "" {
+		o.ShareURL = "/s/" + it.ShareToken
+	}
 	if it.Kind == "file" {
 		o.DownloadURL = "/dl/" + it.ID + "/" + s.sign(it.ID) + "/" + url.PathEscape(it.FileName)
 	}
@@ -351,21 +363,36 @@ func (s *Server) broadcastDevices(userID string) {
 	s.hub.broadcast(userID, map[string]any{"type": "devices", "devices": s.devicesOut(userID)})
 }
 
-func (s *Server) ttlFrom(v string) time.Duration {
-	sec, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || sec <= 0 {
-		return s.cfg.TTL
+// expiry computes when an item expires. v is the requested lifetime in seconds
+// (empty/0 = the user's default, falling back to the server default; -1 = never).
+func (s *Server) expiry(v string, u *store.User) time.Time {
+	sec, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil || sec == 0 {
+		sec = u.DefaultTTL
+	}
+	now := time.Now().UTC()
+	if sec == 0 {
+		return now.Add(s.cfg.TTL)
+	}
+	if sec < 0 {
+		if s.cfg.MaxTTL <= 0 {
+			return store.Never
+		}
+		return now.Add(s.cfg.MaxTTL)
 	}
 	d := time.Duration(sec) * time.Second
-	if d > s.cfg.MaxTTL {
+	if sec > int64(100*365*24*3600) || (s.cfg.MaxTTL > 0 && d > s.cfg.MaxTTL) {
+		if s.cfg.MaxTTL <= 0 {
+			return store.Never
+		}
 		d = s.cfg.MaxTTL
 	}
-	return d
+	return now.Add(d)
 }
 
-func (s *Server) newItem(c *reqCtx, kind string, ttl time.Duration) *store.Item {
+func (s *Server) newItem(c *reqCtx, kind string, expires time.Time) *store.Item {
 	now := time.Now().UTC()
-	return &store.Item{ID: s.st.NewItemID(), UserID: c.user.ID, Kind: kind, Created: now, Expires: now.Add(ttl),
+	return &store.Item{ID: s.st.NewItemID(), UserID: c.user.ID, Kind: kind, Created: now, Expires: expires,
 		DeviceID: c.deviceID, DeviceName: c.devName}
 }
 
@@ -384,6 +411,7 @@ func (s *Server) serverInfo() map[string]any {
 		"version":   version.Version,
 		"ttl":       int64(s.cfg.TTL.Seconds()),
 		"max_ttl":   int64(s.cfg.MaxTTL.Seconds()),
+		"never":     s.cfg.MaxTTL <= 0,
 		"max_file":  s.cfg.MaxFile,
 		"max_text":  s.cfg.MaxText,
 		"max_items": s.cfg.MaxItems,
@@ -401,7 +429,74 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, c *reqCtx) {
 		"device_id": c.deviceID,
 		"server":    s.serverInfo(),
 		"usage":     map[string]any{"items": n, "bytes": b},
+		"settings":  map[string]any{"default_ttl": c.user.DefaultTTL},
 	})
+}
+
+func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	var req struct {
+		DefaultTTL *int64 `json:"default_ttl"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		httpError(w, http.StatusBadRequest, "ungültige Anfrage")
+		return
+	}
+	if req.DefaultTTL != nil {
+		v := *req.DefaultTTL
+		if v < -1 {
+			v = -1
+		}
+		if v == -1 && s.cfg.MaxTTL > 0 {
+			httpError(w, http.StatusBadRequest, "Dieser Server erlaubt kein „nie löschen“")
+			return
+		}
+		if v > 0 && s.cfg.MaxTTL > 0 && time.Duration(v)*time.Second > s.cfg.MaxTTL {
+			v = int64(s.cfg.MaxTTL.Seconds())
+		}
+		u, err := s.st.SetDefaultTTL(c.user.ID, v)
+		if err != nil {
+			httpError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		c.user = u
+	}
+	s.handleMe(w, r, c)
+}
+
+// handleUpdateItem changes the lifetime of an item: {"ttl": seconds from now, -1 = never}.
+func (s *Server) handleUpdateItem(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	var req struct {
+		TTL int64 `json:"ttl"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil || req.TTL == 0 {
+		httpError(w, http.StatusBadRequest, "ungültige Anfrage")
+		return
+	}
+	exp := s.expiry(strconv.FormatInt(req.TTL, 10), c.user)
+	s.changeItem(w, c, r.PathValue("id"), func(it *store.Item) { it.Expires = exp })
+}
+
+func (s *Server) handleShare(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	s.changeItem(w, c, r.PathValue("id"), func(it *store.Item) {
+		if it.ShareToken == "" {
+			it.ShareToken = store.NewShareToken()
+		}
+	})
+}
+
+func (s *Server) handleUnshare(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	s.changeItem(w, c, r.PathValue("id"), func(it *store.Item) { it.ShareToken = "" })
+}
+
+func (s *Server) changeItem(w http.ResponseWriter, c *reqCtx, id string, fn func(*store.Item)) {
+	it, err := s.st.UpdateItem(c.user.ID, id, fn)
+	if err != nil {
+		httpError(w, http.StatusNotFound, "Inhalt nicht gefunden (evtl. abgelaufen)")
+		return
+	}
+	out := s.itemOut(*it)
+	s.hub.broadcast(c.user.ID, map[string]any{"type": "item.updated", "item": out})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request, c *reqCtx) {
@@ -443,7 +538,7 @@ func (s *Server) handleAddText(w http.ResponseWriter, r *http.Request, c *reqCtx
 		httpError(w, http.StatusBadRequest, "Text ist kein gültiges UTF-8")
 		return
 	}
-	it := s.newItem(c, "text", s.ttlFrom(strconv.FormatInt(req.TTL, 10)))
+	it := s.newItem(c, "text", s.expiry(strconv.FormatInt(req.TTL, 10), c.user))
 	it.Text = req.Text
 	it.Size = int64(len(req.Text))
 	it.Mime = "text/plain"
@@ -474,7 +569,7 @@ func (s *Server) handleAddFile(w http.ResponseWriter, r *http.Request, c *reqCtx
 		return
 	}
 	name := sanitizeFileName(r.URL.Query().Get("name"))
-	it := s.newItem(c, "file", s.ttlFrom(r.URL.Query().Get("ttl")))
+	it := s.newItem(c, "file", s.expiry(r.URL.Query().Get("ttl"), c.user))
 	it.FileName = name
 	it.Mime = r.Header.Get("Content-Type")
 	if it.Mime == "" || it.Mime == "application/x-www-form-urlencoded" {

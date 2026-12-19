@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.journeyapps.barcodescanner.ScanContract
@@ -302,7 +303,7 @@ fun ItemList(vm: MainViewModel) {
     LazyColumn(state = listState, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(vm.items, key = { it.id }) { item ->
             ItemCard(
-                item, self = item.deviceId == vm.prefs.deviceId,
+                item, self = item.deviceId == vm.prefs.deviceId, api = vm.api, mask = vm.maskSecrets,
                 onCopy = { vm.copy(item) },
                 onDownload = { ctx.download(vm.api, item) },
                 onShare = {
@@ -336,8 +337,13 @@ fun ItemList(vm: MainViewModel) {
 }
 
 @Composable
-fun ItemCard(item: Item, self: Boolean, onCopy: () -> Unit, onDownload: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+fun ItemCard(item: Item, self: Boolean, api: Api, mask: Boolean, onCopy: () -> Unit, onDownload: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    var revealed by remember(item.id) { mutableStateOf(false) }
+    var viewer by remember { mutableStateOf(false) }
+    val canPreview = Previews.canPreview(item)
+    val hidden = mask && !revealed && item.isText && looksLikeSecret(item.text)
+    if (viewer) ImageViewer(api, item, onDownload = onDownload, onClose = { viewer = false })
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
             Box(
@@ -358,21 +364,27 @@ fun ItemCard(item: Item, self: Boolean, onCopy: () -> Unit, onDownload: () -> Un
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                if (item.isText) {
+                if (hidden) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("••••••••••", color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 2.sp)
+                        TextButton(onClick = { revealed = true }) { Text("anzeigen") }
+                    }
+                } else if (item.isText) {
                     Text(
                         item.text, maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable { expanded = !expanded },
                     )
                 } else {
                     Text(item.fileName, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (canPreview) ImagePreview(api, item, onOpen = { viewer = true })
                 }
                 Text(
                     listOf(
                         ago(item.created),
-                        if (self) "von diesem Gerät" else "von ${item.deviceName}",
+                        if (self) "von diesem Gerät" else if (item.deviceName.isNotBlank()) "von ${item.deviceName}" else null,
                         if (item.isText) "${item.text.length} Zeichen" else humanSize(item.size),
                         left(item.expires),
-                    ).joinToString(" · "),
+                    ).filterNotNull().joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -455,6 +467,7 @@ fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     var bg by remember { mutableStateOf(vm.prefs.backgroundSync) }
     var autoCopy by remember { mutableStateOf(vm.prefs.autoCopy) }
     var autoUpdate by remember { mutableStateOf(vm.prefs.autoUpdateCheck) }
+    var mask by remember { mutableStateOf(vm.prefs.maskSecrets) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -478,6 +491,11 @@ fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                         "Aus jeder App: Teilen → „Ins Wurmloch“.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SwitchRow("Mögliche Passwörter verdecken", "Texte, die wie Passwörter oder Schlüssel aussehen, als •••• anzeigen", mask) {
+                    mask = it
+                    vm.prefs.maskSecrets = it
+                    vm.maskSecrets = it
+                }
                 SwitchRow("Automatisch nach Updates suchen", null, autoUpdate) {
                     autoUpdate = it
                     vm.prefs.autoUpdateCheck = it
@@ -532,6 +550,7 @@ fun ago(t: Instant): String {
 fun left(t: Instant): String {
     val s = Duration.between(Instant.now(), t).seconds
     return when {
+        s > 50L * 365 * 86400 -> "wird nicht gelöscht"
         s <= 0 -> "abgelaufen"
         s < 3600 -> "noch ${maxOf(1, s / 60)} Min."
         s < 86400 * 2 -> "noch ${s / 3600} Std."

@@ -17,6 +17,7 @@ import (
 	"fyne.io/systray"
 
 	"github.com/syncip/wurmloch/internal/client"
+	"github.com/syncip/wurmloch/internal/hotkey"
 	"github.com/syncip/wurmloch/internal/update"
 	"github.com/syncip/wurmloch/internal/version"
 )
@@ -65,6 +66,10 @@ type app struct {
 	slotItems [slots]client.Item
 	mAutoSend *systray.MenuItem
 	mAutoRecv *systray.MenuItem
+	mPopup    *systray.MenuItem
+	mRecvClip *systray.MenuItem
+	hotkeys   hotkey.Manager
+	mMask     *systray.MenuItem
 	mAutostrt *systray.MenuItem
 	mSettings *systray.MenuItem
 	mQuit     *systray.MenuItem
@@ -133,6 +138,7 @@ func (a *app) onReady() {
 	systray.AddSeparator()
 	a.mOpen = systray.AddMenuItem("Wurmloch öffnen", "Alle Inhalte und Geräte im Browser-Fenster anzeigen")
 	a.mSendClip = systray.AddMenuItem("Zwischenablage jetzt senden", "")
+	a.mRecvClip = systray.AddMenuItem("Neuesten Text in die Zwischenablage", "Den zuletzt ins Wurmloch gelegten Text hier einfügbar machen")
 	a.mSendFile = systray.AddMenuItem("Datei senden …", "")
 	a.mRecent = systray.AddMenuItem("Letzte Inhalte", "Klick: Text kopieren bzw. Datei herunterladen")
 	for i := range a.mSlots {
@@ -142,6 +148,8 @@ func (a *app) onReady() {
 	systray.AddSeparator()
 	a.mAutoSend = systray.AddMenuItemCheckbox("Kopierten Text automatisch senden", "", a.cfg.AutoSend)
 	a.mAutoRecv = systray.AddMenuItemCheckbox("Empfangenen Text automatisch einfügen", "", a.cfg.AutoReceive)
+	a.mMask = systray.AddMenuItemCheckbox("Mögliche Passwörter verdecken", "Texte, die wie Passwörter/Schlüssel aussehen, nur als •••• anzeigen", !a.cfg.ShowSecrets)
+	a.mPopup = systray.AddMenuItemCheckbox("Popup bei Zwischenablage-Sync", "Kurzer Hinweis, wenn Text gesendet oder empfangen wurde", !a.cfg.NoClipPopup)
 	startLabel := "Beim Anmelden starten"
 	a.mAutostrt = systray.AddMenuItemCheckbox(startLabel, "", client.AutostartEnabled())
 	a.mKey = systray.AddMenuItem("", "Dein Schlüssel (UUID) – wie ein Passwort behandeln")
@@ -165,6 +173,7 @@ func (a *app) onReady() {
 	}
 	go a.loop()
 	go a.updateLoop()
+	a.applyHotkeys()
 
 	if a.cfg.Configured() {
 		a.start()
@@ -182,6 +191,7 @@ func portableNote() string {
 }
 
 func (a *app) onExit() {
+	a.hotkeys.Stop()
 	a.mu.Lock()
 	if a.cancel != nil {
 		a.cancel()
@@ -196,11 +206,24 @@ func (a *app) loop() {
 			a.openUI()
 		case <-a.mSendClip.ClickedCh:
 			go a.sendClipboard()
+		case <-a.mRecvClip.ClickedCh:
+			go a.hotkeyReceive()
 		case <-a.mSendFile.ClickedCh:
 			go a.sendFiles()
 		case <-a.mAutoSend.ClickedCh:
 			a.cfg.AutoSend = !a.cfg.AutoSend
 			setChecked(a.mAutoSend, a.cfg.AutoSend)
+			_ = a.cfg.Save()
+		case <-a.mMask.ClickedCh:
+			a.cfg.ShowSecrets = !a.cfg.ShowSecrets
+			setChecked(a.mMask, !a.cfg.ShowSecrets)
+			_ = a.cfg.Save()
+			if ag := a.currentAgent(); ag != nil {
+				a.render(ag)
+			}
+		case <-a.mPopup.ClickedCh:
+			a.cfg.NoClipPopup = !a.cfg.NoClipPopup
+			setChecked(a.mPopup, !a.cfg.NoClipPopup)
 			_ = a.cfg.Save()
 		case <-a.mAutoRecv.ClickedCh:
 			a.cfg.AutoReceive = !a.cfg.AutoReceive
@@ -265,7 +288,15 @@ func (a *app) start() {
 	ag := client.NewAgent(client.NewAPI(a.cfg))
 	a.agent = ag
 	ag.OnChange = func() { a.render(ag) }
+	ag.OnSent = func(it client.Item) {
+		if !a.cfg.NoClipPopup {
+			client.NotifyClip("Ins Wurmloch gesendet", a.popupText(it))
+		}
+	}
 	ag.OnIncoming = func(it client.Item) {
+		if it.Kind == "text" && a.cfg.AutoReceive && !a.cfg.NoClipPopup {
+			client.NotifyClip("In die Zwischenablage kopiert", a.popupText(it)+"\nvon "+it.DeviceName)
+		}
 		if it.Kind == "file" {
 			client.Notify("Datei im Wurmloch: "+it.FileName, fmt.Sprintf("von %s · %s – über das Tray-Menü herunterladen", it.DeviceName, human(it.Size)))
 		}
@@ -274,6 +305,13 @@ func (a *app) start() {
 		a.mStatus.SetTitle("Schlüssel ungültig – bitte Einstellungen prüfen")
 	}
 	go ag.Run(ctx)
+}
+
+func (a *app) popupText(it client.Item) string {
+	if !a.cfg.ShowSecrets && client.LooksLikeSecret(it.Text) {
+		return "•••••••• (mögliches Passwort, verdeckt)"
+	}
+	return client.Snippet(it.Text, 90)
 }
 
 // renderKey shows the key masked (first and last 4 characters) or in full.
@@ -311,7 +349,78 @@ func (a *app) restart() {
 	a.renderKey()
 	setChecked(a.mAutoSend, a.cfg.AutoSend)
 	setChecked(a.mAutoRecv, a.cfg.AutoReceive)
+	setChecked(a.mPopup, !a.cfg.NoClipPopup)
+	setChecked(a.mMask, !a.cfg.ShowSecrets)
+	a.applyHotkeys()
 	a.start()
+}
+
+// applyHotkeys (re-)registers the global shortcuts from the configuration.
+func (a *app) applyHotkeys() {
+	if !hotkey.Supported() {
+		return
+	}
+	var binds []hotkey.Binding
+	sendLabel, recvLabel := "Zwischenablage jetzt senden", "Neuesten Text in die Zwischenablage"
+	add := func(spec string, fn func(), label *string) {
+		if spec == "" {
+			return
+		}
+		c, err := hotkey.Parse(spec)
+		if err != nil {
+			client.Notify("Wurmloch: Tastenkürzel ungültig", err.Error())
+			return
+		}
+		binds = append(binds, hotkey.Binding{Combo: c, Fn: fn})
+		*label += "  (" + c.Text + ")"
+	}
+	add(a.cfg.SendHotkey(), a.hotkeySend, &sendLabel)
+	add(a.cfg.ReceiveHotkey(), a.hotkeyReceive, &recvLabel)
+	for combo, err := range a.hotkeys.Start(binds) {
+		log.Printf("Tastenkürzel %s: %v", combo, err)
+		client.Notify("Wurmloch: Tastenkürzel belegt", err.Error()+" – in den Einstellungen eine andere Kombination wählen.")
+	}
+	a.mSendClip.SetTitle(sendLabel)
+	a.mRecvClip.SetTitle(recvLabel)
+}
+
+// hotkeySend copies the current selection (Strg+C in the active program) and sends it.
+func (a *app) hotkeySend() {
+	ag := a.currentAgent()
+	if ag == nil {
+		return
+	}
+	hotkey.CopySelection()
+	it, err := ag.SendClipboard()
+	if err != nil {
+		client.Notify("Wurmloch", err.Error())
+		return
+	}
+	if it == nil && !a.cfg.NoClipPopup { // already sent by automatic sync a moment ago
+		client.NotifyClip("Ins Wurmloch gesendet", "bereits übertragen")
+	}
+}
+
+// hotkeyReceive puts the newest text from the Wurmloch into the clipboard.
+func (a *app) hotkeyReceive() {
+	ag := a.currentAgent()
+	if ag == nil {
+		return
+	}
+	for _, it := range ag.Items() {
+		if it.Kind != "text" {
+			continue
+		}
+		if err := ag.CopyToClipboard(it.Text); err != nil {
+			client.Notify("Wurmloch", "Kopieren fehlgeschlagen: "+err.Error())
+			return
+		}
+		if !a.cfg.NoClipPopup {
+			client.NotifyClip("Aus dem Wurmloch kopiert", a.popupText(it)+"\nvon "+it.DeviceName)
+		}
+		return
+	}
+	client.Notify("Wurmloch", "Kein Text im Wurmloch.")
 }
 
 func (a *app) currentAgent() *client.Agent {
@@ -346,7 +455,7 @@ func (a *app) render(ag *client.Agent) {
 			if it.Kind == "file" {
 				prefix = "📄 "
 			}
-			a.mSlots[i].SetTitle(prefix + it.Title(48))
+			a.mSlots[i].SetTitle(prefix + it.MaskedTitle(48, !a.cfg.ShowSecrets))
 			a.mSlots[i].SetTooltip(fmt.Sprintf("von %s", it.DeviceName))
 			a.mSlots[i].Show()
 		} else {
@@ -420,7 +529,7 @@ func (a *app) openUI() {
 		a.openSettings()
 		return
 	}
-	if err := client.OpenAppWindow(a.cfg.Server + "/#key=" + a.cfg.Key); err != nil {
+	if err := client.OpenClientWindow(a.cfg); err != nil {
 		log.Print(err)
 	}
 }

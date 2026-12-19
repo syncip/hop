@@ -8,6 +8,7 @@ package store
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,9 @@ type User struct {
 	TokenHash string    `json:"token_hash"`
 	Admin     bool      `json:"admin"`
 	Created   time.Time `json:"created"`
+	// DefaultTTL is the user's preferred lifetime in seconds for new items:
+	// 0 = server default, -1 = never expire.
+	DefaultTTL int64 `json:"default_ttl,omitempty"`
 }
 
 type Device struct {
@@ -54,7 +58,11 @@ type Item struct {
 	Expires    time.Time `json:"expires"`
 	DeviceID   string    `json:"device_id,omitempty"`
 	DeviceName string    `json:"device_name,omitempty"`
+	ShareToken string    `json:"share_token,omitempty"` // non-empty = public link active
 }
+
+// Never is the expiry of items that do not expire.
+var Never = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 
 type state struct {
 	Secret  string             `json:"secret"`
@@ -410,6 +418,57 @@ func (s *Store) Item(userID, id string) (*Item, error) {
 }
 
 // ItemByID returns an item regardless of owner (used for signed download links).
+// SetDefaultTTL stores the user's preferred lifetime for new items.
+func (s *Store) SetDefaultTTL(id string, ttl int64) (*User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.st.Users[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	u.DefaultTTL = ttl
+	c := *u
+	return &c, s.save()
+}
+
+// UpdateItem applies fn to a user's item and saves it.
+func (s *Store) UpdateItem(userID, id string, fn func(*Item)) (*Item, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it, ok := s.st.Items[id]
+	if !ok || it.UserID != userID || time.Now().After(it.Expires) {
+		return nil, ErrNotFound
+	}
+	fn(it)
+	c := *it
+	return &c, s.save()
+}
+
+// ItemByShare finds an item by its public share token.
+func (s *Store) ItemByShare(token string) (*Item, error) {
+	if token == "" {
+		return nil, ErrNotFound
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, it := range s.st.Items {
+		if it.ShareToken == token && time.Now().Before(it.Expires) {
+			c := *it
+			return &c, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+// NewShareToken returns a random, URL-safe token for public links.
+func NewShareToken() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b[:])
+}
+
 func (s *Store) ItemByID(id string) (*Item, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -24,6 +24,7 @@ type Agent struct {
 	lastErr    string
 	lastSeen   string // clipboard text last observed locally
 	lastSynced string // text last sent or received
+	lastSentAt time.Time
 	maxText    int
 }
 
@@ -132,6 +133,13 @@ func (a *Agent) SendClipboard() (*Item, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, errEmptyClipboard
 	}
+	a.mu.Lock()
+	a.lastSeen = text // the poll loop must not send it a second time
+	dup := text == a.lastSynced && time.Since(a.lastSentAt) < 3*time.Second
+	a.mu.Unlock()
+	if dup { // the poll loop sent exactly this a moment ago
+		return nil, nil
+	}
 	return a.sendText(text)
 }
 
@@ -149,6 +157,7 @@ func (a *Agent) sendText(text string) (*Item, error) {
 	}
 	a.mu.Lock()
 	a.lastSynced = text
+	a.lastSentAt = time.Now()
 	a.mu.Unlock()
 	a.addItem(*it)
 	if a.OnSent != nil {

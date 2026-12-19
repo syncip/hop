@@ -40,6 +40,10 @@ class Prefs(context: Context) {
     var backgroundSync: Boolean
         get() = sp.getBoolean("bg_sync", false)
         set(v) = sp.edit().putBoolean("bg_sync", v).apply()
+    var maskSecrets: Boolean
+        get() = sp.getBoolean("mask_secrets", true)
+        set(v) = sp.edit().putBoolean("mask_secrets", v).apply()
+
     var autoCopy: Boolean
         get() = sp.getBoolean("auto_copy", true)
         set(v) = sp.edit().putBoolean("auto_copy", v).apply()

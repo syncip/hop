@@ -34,9 +34,8 @@
   <header class="topbar">
     <div class="brand"><img src="icon.svg" alt="" class="logo"> Wurmloch</div>
     <div class="top-right">
-      <span id="live" class="live" title="Live-Verbindung">offline</span>
-      <span id="whoami" class="muted"></span>
-      <button id="logout" class="ghost small">Abmelden</button>
+      <button id="live" class="live" title="Verbundene Geräte anzeigen">offline</button>
+      <span id="whoami" class="muted small"></span>
     </div>
   </header>
 
@@ -47,7 +46,7 @@
         <button id="send-text" class="primary">Senden</button>
         <label class="button ghost">Datei wählen<input id="file" type="file" multiple hidden></label>
         <span class="spacer"></span>
-        <label class="muted small">läuft ab nach
+        <label class="muted small">löschen nach
           <select id="ttl"></select>
         </label>
       </div>
@@ -57,17 +56,29 @@
     <nav class="tabs">
       <button data-tab="items" class="active">Inhalte <span id="count-items" class="badge">0</span></button>
       <button data-tab="devices">Geräte <span id="count-devices" class="badge">0</span></button>
-      <button data-tab="pair">Gerät verbinden</button>
+      <button data-tab="pair">Verbinden</button>
       <button data-tab="users" id="tab-users" hidden>Nutzer</button>
+      <button data-tab="settings" title="Einstellungen">Einstellungen</button>
     </nav>
 
     <section id="tab-items" class="tab">
+      <div class="filter">
+        <input id="search" type="search" placeholder="Suchen …" autocomplete="off">
+        <select id="kind" title="Art">
+          <option value="">Alle</option>
+          <option value="text">Texte</option>
+          <option value="file">Dateien</option>
+          <option value="image">Bilder</option>
+          <option value="shared">Öffentlich geteilt</option>
+        </select>
+      </div>
       <div class="tab-head">
         <span id="usage" class="muted small"></span>
         <button id="clear" class="ghost small danger">Alles löschen</button>
       </div>
       <ul id="items" class="items"></ul>
       <p id="items-empty" class="empty">Noch nichts im Wurmloch. Kopiere etwas auf einem deiner Geräte oder sende es hier.</p>
+      <p id="items-nomatch" class="empty" hidden>Keine Treffer.</p>
     </section>
 
     <section id="tab-devices" class="tab" hidden>
@@ -96,6 +107,37 @@
           <pre>irm https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-client.ps1 | iex</pre>
           <p class="small">Android, Windows-Installer &amp; portable Version: <a href="https://github.com/syncip/wurmloch/releases/latest" target="_blank" rel="noopener">GitHub Releases</a></p>
         </div>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="tab" hidden>
+      <div class="card settings">
+        <h3>Automatisch löschen</h3>
+        <p class="muted small">Gilt für neue Inhalte von allen deinen Geräten. Beim Senden und pro Inhalt lässt sich das auch einzeln ändern.</p>
+        <div class="ttl-row">
+          <select id="def-ttl-preset"></select>
+          <span id="def-ttl-custom" class="ttl-custom" hidden>
+            <input id="def-ttl-num" type="number" min="1" step="1" value="12">
+            <select id="def-ttl-unit">
+              <option value="60">Minuten</option>
+              <option value="3600" selected>Stunden</option>
+              <option value="86400">Tage</option>
+            </select>
+          </span>
+          <button id="def-ttl-save" class="primary small">Speichern</button>
+        </div>
+        <p id="def-ttl-hint" class="muted small"></p>
+      </div>
+      <div class="card settings">
+        <h3>Anzeige</h3>
+        <label class="check"><input type="checkbox" id="set-mask"> Mögliche Passwörter verdecken</label>
+        <p class="muted small">Texte, die wie Passwörter, Schlüssel oder Tokens aussehen, werden als •••• angezeigt. Kopieren funktioniert trotzdem.</p>
+      </div>
+      <div class="card settings">
+        <h3>Dieses Gerät</h3>
+        <p class="small"><span class="muted">Name:</span> <strong id="set-device"></strong> <button id="set-rename" class="ghost small">Umbenennen</button></p>
+        <p class="small"><span class="muted">Nutzer:</span> <span id="set-user"></span> · <span class="muted">Server:</span> <span id="set-server"></span></p>
+        <button id="logout" class="ghost small danger">Abmelden</button>
       </div>
     </section>
 

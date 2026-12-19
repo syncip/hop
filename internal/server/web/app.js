@@ -2,18 +2,42 @@
 // Wurmloch web UI – plain JS, no build step.
 
 const $ = (id) => document.getElementById(id);
-const LS = { key: "wl.key", device: "wl.device", name: "wl.name", ttl: "wl.ttl" };
+const LS = { key: "wl.key", device: "wl.device", name: "wl.name", platform: "wl.platform" };
+const NEVER = -1;
+
+// Same heuristic as the desktop client (internal/client/secret.go).
+function looksLikeSecret(s) {
+  s = (s || "").trim();
+  const n = [...s].length;
+  if (n < 8 || n > 128 || /\s/.test(s)) return false;
+  if (n >= 16 && /^(ghp_|gho_|github_pat_|glpat-|sk-|sk_live_|pk_live_|xox[abpr]-|AKIA|eyJ)/.test(s)) return true;
+  const low = s.toLowerCase();
+  if (low.includes("://") || low.startsWith("www.") || /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(s) ||
+      s.startsWith("/") || s.startsWith("~/") || s.includes("\\") || /^[0-9 .,:/+\-()]+$/.test(s)) return false;
+  let lower = false, upper = false, digit = false, symbol = false;
+  for (const c of s) {
+    if (/\p{Ll}/u.test(c)) lower = true;
+    else if (/\p{Lu}/u.test(c)) upper = true;
+    else if (/\p{Nd}/u.test(c)) digit = true;
+    else if (!",.;:'\"-()".includes(c)) symbol = true;
+  }
+  if ([lower, upper, digit, symbol].filter(Boolean).length >= 3) return true;
+  return n >= 20 && digit && (lower || upper);
+}
 
 const state = {
   key: localStorage.getItem(LS.key) || "",
   deviceId: localStorage.getItem(LS.device) || "",
   deviceName: localStorage.getItem(LS.name) || "",
+  platform: localStorage.getItem(LS.platform) || "web",
   me: null,
   items: [],
   devices: [],
   ws: null,
   wsRetry: 0,
   newIds: new Set(),
+  revealed: new Set(),
+  mask: localStorage.getItem("wl.mask") !== "0",
 };
 
 if (!state.deviceId) {
@@ -41,7 +65,7 @@ async function api(method, path, body, opts = {}) {
     Authorization: "Bearer " + state.key,
     "X-Device-Id": state.deviceId,
     "X-Device-Name": encodeURIComponent(state.deviceName),
-    "X-Device-Platform": "web",
+    "X-Device-Platform": state.platform,
   };
   let payload;
   if (body !== undefined && !(body instanceof Blob)) {
@@ -95,7 +119,10 @@ function fmtAgo(d) {
   return `vor ${Math.round(s / 86400)} Tagen`;
 }
 
+function isNever(it) { return it.never || new Date(it.expires).getFullYear() >= 9999; }
+
 function fmtLeft(d) {
+  if (new Date(d).getFullYear() >= 9999) return "wird nicht gelöscht";
   const s = Math.round((new Date(d).getTime() - Date.now()) / 1000);
   if (s <= 0) return "abgelaufen";
   if (s < 3600) return `noch ${Math.max(1, Math.round(s / 60))} Min.`;
@@ -104,6 +131,7 @@ function fmtLeft(d) {
 }
 
 function fmtDuration(sec) {
+  if (sec === NEVER) return "nie";
   if (sec % 86400 === 0) return sec / 86400 === 1 ? "1 Tag" : `${sec / 86400} Tagen`;
   if (sec % 3600 === 0) return sec / 3600 === 1 ? "1 Stunde" : `${sec / 3600} Stunden`;
   return `${Math.round(sec / 60)} Minuten`;
@@ -118,7 +146,7 @@ function toast(msg) {
   toastTimer = setTimeout(() => (t.hidden = true), 2600);
 }
 
-async function copyText(text) {
+async function copyText(text, msg) {
   try {
     await navigator.clipboard.writeText(text);
   } catch (_) {
@@ -128,7 +156,7 @@ async function copyText(text) {
     document.execCommand("copy");
     ta.remove();
   }
-  toast("In die Zwischenablage kopiert");
+  toast(msg || "In die Zwischenablage kopiert");
 }
 
 function platformLabel(p) {
@@ -174,23 +202,93 @@ async function start() {
   state.me = await api("GET", "/api/v1/me");
   $("login").hidden = true;
   $("app").hidden = false;
-  $("whoami").textContent = `${state.me.user.name} · ${state.deviceName}`;
+  renderWho();
   $("tab-users").hidden = !state.me.user.admin;
   setupTTL();
+  setupSettings();
   await Promise.all([loadItems(), loadDevices()]);
   connectWS();
   loadPair();
 }
 
+function renderWho() {
+  $("whoami").textContent = `${state.me.user.name} · ${state.deviceName}`;
+}
+
+// Lifetimes offered in selects (seconds; -1 = never). "never" only if the server allows it.
+function ttlChoices(extra = []) {
+  const srv = state.me.server;
+  const max = srv.max_ttl > 0 ? srv.max_ttl : Infinity;
+  const list = [...new Set([600, 3600, 6 * 3600, srv.ttl, 86400, 3 * 86400, 7 * 86400, 30 * 86400, ...extra])]
+    .filter((s) => s > 0 && s <= max).sort((a, b) => a - b);
+  if (srv.max_ttl > 0 && !list.includes(srv.max_ttl)) list.push(srv.max_ttl);
+  if (srv.never) list.push(NEVER);
+  return list;
+}
+
+function userDefaultTTL() {
+  return state.me.settings?.default_ttl || state.me.server.ttl;
+}
+
 function setupTTL() {
   const sel = $("ttl");
   sel.textContent = "";
-  const def = state.me.server.ttl, max = state.me.server.max_ttl;
-  const opts = [...new Set([600, 3600, def, 86400, 3 * 86400, 7 * 86400, max])].filter((s) => s <= max).sort((a, b) => a - b);
-  const saved = parseInt(localStorage.getItem(LS.ttl) || "0", 10);
-  for (const s of opts) sel.append(el("option", { value: s, selected: s === (opts.includes(saved) ? saved : def) }, fmtDuration(s)));
-  sel.onchange = () => localStorage.setItem(LS.ttl, sel.value);
+  sel.append(el("option", { value: 0 }, `Standard (${fmtDuration(userDefaultTTL())})`));
+  for (const s of ttlChoices()) sel.append(el("option", { value: s }, fmtDuration(s)));
 }
+
+// ---------- settings ----------
+
+function setupSettings() {
+  $("set-device").textContent = state.deviceName;
+  $("set-mask").checked = state.mask;
+  $("set-user").textContent = state.me.user.name;
+  $("set-server").textContent = location.host;
+  const cur = state.me.settings?.default_ttl || 0;
+  const preset = $("def-ttl-preset");
+  preset.textContent = "";
+  preset.append(el("option", { value: 0 }, `Server-Standard (${fmtDuration(state.me.server.ttl)})`));
+  const choices = ttlChoices();
+  for (const s of choices) preset.append(el("option", { value: s }, s === NEVER ? "Nie löschen" : "nach " + fmtDuration(s)));
+  preset.append(el("option", { value: "custom" }, "Eigene Dauer …"));
+  if (cur === 0 || choices.includes(cur)) {
+    preset.value = String(cur);
+  } else {
+    preset.value = "custom";
+    const unit = cur % 86400 === 0 ? 86400 : cur % 3600 === 0 ? 3600 : 60;
+    $("def-ttl-unit").value = String(unit);
+    $("def-ttl-num").value = Math.round(cur / unit);
+  }
+  $("def-ttl-custom").hidden = preset.value !== "custom";
+  const max = state.me.server.max_ttl;
+  $("def-ttl-hint").textContent = max > 0
+    ? `Dieser Server löscht spätestens nach ${fmtDuration(max)}.`
+    : "„Nie löschen“: Inhalte bleiben, bis du sie löschst (bzw. bis das Limit an Einträgen erreicht ist).";
+}
+
+$("def-ttl-preset").addEventListener("change", () => {
+  $("def-ttl-custom").hidden = $("def-ttl-preset").value !== "custom";
+});
+
+$("def-ttl-save").addEventListener("click", async () => {
+  let v = $("def-ttl-preset").value;
+  v = v === "custom" ? Math.max(1, parseInt($("def-ttl-num").value, 10) || 1) * parseInt($("def-ttl-unit").value, 10) : parseInt(v, 10);
+  try {
+    state.me = await api("PATCH", "/api/v1/me", { default_ttl: v });
+    setupTTL();
+    setupSettings();
+    toast("Gespeichert – neue Inhalte: " + (v === 0 ? "Server-Standard" : v === NEVER ? "nie löschen" : "löschen nach " + fmtDuration(v)));
+  } catch (e) { toast(e.message); }
+});
+
+$("set-mask").addEventListener("change", () => {
+  state.mask = $("set-mask").checked;
+  localStorage.setItem("wl.mask", state.mask ? "1" : "0");
+  state.revealed.clear();
+  renderItems();
+});
+
+$("set-rename").addEventListener("click", () => renameSelf());
 
 async function loadItems() {
   const r = await api("GET", "/api/v1/items");
@@ -208,11 +306,26 @@ async function loadPair() {
   try {
     const p = await api("GET", "/api/v1/pair");
     $("pair-server").textContent = p.server;
+    state.publicBase = p.server;
+    $("set-server").textContent = p.server;
     $("pair-key").textContent = p.key;
     $("pair-link").textContent = p.link;
     const qr = await api("GET", "/api/v1/pair/qr.png");
     $("qr").src = URL.createObjectURL(qr);
   } catch (_) {}
+}
+
+function isImageItem(it) { return it.kind === "file" && /^image\//.test(it.mime || ""); }
+
+function matches(it) {
+  const kind = $("kind").value;
+  if (kind === "text" && it.kind !== "text") return false;
+  if (kind === "file" && it.kind !== "file") return false;
+  if (kind === "image" && !isImageItem(it)) return false;
+  if (kind === "shared" && !it.share_url) return false;
+  const q = $("search").value.trim().toLowerCase();
+  if (!q) return true;
+  return [it.text, it.file_name, it.device_name].some((v) => v && v.toLowerCase().includes(q));
 }
 
 function renderItems() {
@@ -221,31 +334,44 @@ function renderItems() {
   $("count-items").textContent = state.items.length;
   $("items-empty").hidden = state.items.length > 0;
   $("clear").hidden = state.items.length === 0;
+  const shown = state.items.filter(matches);
+  $("items-nomatch").hidden = !(state.items.length > 0 && shown.length === 0);
   const total = state.items.reduce((a, i) => a + i.size, 0);
-  $("usage").textContent = state.items.length ? `${state.items.length} Inhalte · ${fmtBytes(total)}` : "";
-  for (const it of state.items) ul.append(renderItem(it));
+  const filtered = shown.length !== state.items.length ? `${shown.length} von ` : "";
+  $("usage").textContent = state.items.length ? `${filtered}${state.items.length} Inhalte · ${fmtBytes(total)}` : "";
+  for (const it of shown) ul.append(renderItem(it));
 }
+
+$("search").addEventListener("input", renderItems);
+$("kind").addEventListener("change", renderItems);
 
 function renderItem(it) {
   const isText = it.kind === "text";
   const isImage = !isText && /^image\/(png|jpeg|gif|webp|bmp)$/.test(it.mime);
   const ext = isText ? "TXT" : (it.file_name.split(".").pop() || "").slice(0, 4).toUpperCase() || "FILE";
-  const icon = el("div", { class: "item-icon" }, isImage ? el("img", { src: it.download_url + "?inline=1", alt: "", loading: "lazy" }) : ext);
+  const icon = el("div", { class: "item-icon" + (isImage ? " zoomable" : ""), onclick: isImage ? () => openLightbox(it) : null },
+    isImage ? el("img", { src: it.download_url + "?inline=1", alt: "", loading: "lazy" }) : ext);
 
   let body;
-  if (isText) {
+  if (isText && state.mask && !state.revealed.has(it.id) && looksLikeSecret(it.text)) {
+    body = el("div", { class: "item-secret" }, el("span", { class: "dots" }, "••••••••••"),
+      el("button", { class: "linkish small", title: "Mögliches Passwort – Klicken zum Anzeigen", onclick: () => { state.revealed.add(it.id); renderItems(); } }, "anzeigen"));
+  } else if (isText) {
     const pre = el("pre", { class: "item-text", title: "Klicken zum Aufklappen" }, it.text);
     pre.addEventListener("click", () => pre.classList.toggle("open"));
     body = pre;
   } else {
-    body = el("div", { class: "item-file" }, it.file_name);
+    body = el("div", {}, el("div", { class: "item-file" }, it.file_name),
+      isImage && el("img", { class: "item-preview", src: it.download_url + "?inline=1", alt: it.file_name, loading: "lazy",
+        title: "Klicken zum Vergrößern", onclick: () => openLightbox(it) }));
   }
   const from = it.device_id === state.deviceId ? "von diesem Gerät" : it.device_name ? "von " + it.device_name : "";
   const meta = el("div", { class: "meta" },
     el("span", {}, fmtAgo(it.created)),
     from && el("span", {}, from),
     el("span", {}, isText ? `${it.text.length} Zeichen` : fmtBytes(it.size)),
-    el("span", { title: new Date(it.expires).toLocaleString() }, fmtLeft(it.expires)));
+    expiryControl(it),
+    it.share_url && el("span", { class: "tag shared", title: shareURL(it) }, "öffentlich"));
 
   const actions = el("div", { class: "actions" });
   if (isText) {
@@ -256,12 +382,81 @@ function renderItem(it) {
       actions.append(el("button", { class: "small ghost", onclick: () => copyImage(it) }, "Bild kopieren"));
     }
   }
+  if (it.share_url) {
+    actions.append(el("button", { class: "small ghost", title: "Öffentlichen Link kopieren", onclick: () => copyText(shareURL(it), "Öffentlicher Link kopiert") }, "Link"));
+    actions.append(el("button", { class: "small ghost", title: "Öffentlichen Link deaktivieren", onclick: () => unshare(it) }, "Nicht teilen"));
+  } else {
+    actions.append(el("button", { class: "small ghost", title: "Öffentlichen Link für Personen ohne Wurmloch erstellen", onclick: () => share(it) }, "Teilen"));
+  }
   actions.append(el("button", { class: "small ghost danger", title: "Löschen", onclick: () => deleteItem(it.id) }, "Löschen"));
 
   const li = el("li", { class: "item" + (state.newIds.has(it.id) ? " new" : "") }, icon, el("div", { class: "item-body" }, body, meta), actions);
   state.newIds.delete(it.id);
   return li;
 }
+
+// Clicking the remaining lifetime lets you change it.
+function expiryControl(it) {
+  const span = el("button", { class: "linkish", title: isNever(it) ? "Ablauf ändern" : `Wird gelöscht am ${new Date(it.expires).toLocaleString()} – klicken zum Ändern` }, fmtLeft(it.expires));
+  span.addEventListener("click", () => {
+    const sel = el("select", { class: "inline-select" },
+      el("option", { value: "" }, "löschen nach …"),
+      ttlChoices().map((s) => el("option", { value: s }, s === NEVER ? "nie löschen" : fmtDuration(s))));
+    const done = () => sel.replaceWith(span);
+    sel.addEventListener("change", async () => {
+      if (!sel.value) return done();
+      try { updateItem(await api("PATCH", "/api/v1/items/" + it.id, { ttl: parseInt(sel.value, 10) })); toast("Ablauf geändert"); }
+      catch (e) { toast(e.message); done(); }
+    });
+    sel.addEventListener("blur", done);
+    span.replaceWith(sel);
+    sel.focus();
+  });
+  return span;
+}
+
+function shareURL(it) {
+  const base = state.publicBase || location.origin;
+  return new URL(it.share_url, base).href;
+}
+
+async function share(it) {
+  if (!confirm(`Öffentlichen Link für „${it.kind === "text" ? "diesen Text" : it.file_name}“ erstellen?\n\nJeder mit dem Link kann den Inhalt sehen, bis er gelöscht wird oder abläuft (${fmtLeft(it.expires)}).`)) return;
+  try {
+    const u = await api("POST", `/api/v1/items/${it.id}/share`);
+    updateItem(u);
+    copyText(shareURL(u), "Öffentlicher Link kopiert");
+  } catch (e) { toast(e.message); }
+}
+
+async function unshare(it) {
+  try { updateItem(await api("DELETE", `/api/v1/items/${it.id}/share`)); toast("Link deaktiviert"); }
+  catch (e) { toast(e.message); }
+}
+
+function updateItem(it) {
+  const i = state.items.findIndex((x) => x.id === it.id);
+  if (i >= 0) { state.items[i] = it; renderItems(); }
+}
+
+// ---------- image lightbox ----------
+
+function openLightbox(it) {
+  closeLightbox();
+  const img = el("img", { src: it.download_url + "?inline=1", alt: it.file_name });
+  const box = el("div", { id: "lightbox", class: "lightbox", onclick: (e) => { if (e.target === box || e.target === img) closeLightbox(); } },
+    el("div", { class: "lb-bar" },
+      el("span", { class: "lb-name" }, it.file_name, el("span", { class: "muted" }, " · " + fmtBytes(it.size))),
+      el("a", { class: "button small primary", href: it.download_url, download: it.file_name }, "Herunterladen"),
+      window.ClipboardItem && el("button", { class: "small", onclick: () => copyImage(it) }, "Kopieren"),
+      el("button", { class: "small", title: "Schließen (Esc)", onclick: closeLightbox }, "✕")),
+    img);
+  document.body.append(box);
+}
+
+function closeLightbox() { $("lightbox")?.remove(); }
+
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLightbox(); });
 
 async function copyImage(it) {
   try {
@@ -313,7 +508,10 @@ $("clear").addEventListener("click", async () => {
 function renderDevices() {
   const ul = $("devices");
   ul.textContent = "";
-  $("count-devices").textContent = state.devices.filter((d) => d.online).length + "/" + state.devices.length;
+  const online = state.devices.filter((d) => d.online).length;
+  $("count-devices").textContent = online + "/" + state.devices.length;
+  state.online = online;
+  renderLive();
   for (const d of state.devices) {
     const self = d.id === state.deviceId;
     const actions = el("div", { class: "actions" });
@@ -339,7 +537,8 @@ async function renameSelf() {
   if (!n || !n.trim()) return;
   state.deviceName = n.trim();
   localStorage.setItem(LS.name, state.deviceName);
-  $("whoami").textContent = `${state.me.user.name} · ${state.deviceName}`;
+  renderWho();
+  $("set-device").textContent = state.deviceName;
   const r = await api("PATCH", "/api/v1/devices/self", {});
   state.devices = r.devices;
   renderDevices();
@@ -383,7 +582,7 @@ function uploadFile(file, name) {
   xhr.setRequestHeader("Authorization", "Bearer " + state.key);
   xhr.setRequestHeader("X-Device-Id", state.deviceId);
   xhr.setRequestHeader("X-Device-Name", encodeURIComponent(state.deviceName));
-  xhr.setRequestHeader("X-Device-Platform", "web");
+  xhr.setRequestHeader("X-Device-Platform", state.platform);
   if (file.type) xhr.setRequestHeader("Content-Type", file.type);
   xhr.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.width = (100 * e.loaded / e.total).toFixed(1) + "%"; };
   xhr.onload = () => {
@@ -442,14 +641,23 @@ document.addEventListener("click", (e) => {
 // ---------- live updates ----------
 
 function setLive(on) {
-  $("live").textContent = on ? "live" : "offline";
+  state.live = on;
+  renderLive();
+}
+
+function renderLive() {
+  const on = !!state.live;
+  $("live").textContent = on ? `${state.online || 0} online` : "offline";
+  $("live").title = on ? `${state.online || 0} von ${state.devices.length} Geräten online – klicken für Details` : "Keine Live-Verbindung zum Server";
   $("live").classList.toggle("on", on);
 }
+
+$("live").addEventListener("click", () => document.querySelector('.tabs button[data-tab="devices"]').click());
 
 function connectWS() {
   if (state.ws) { state.ws.onclose = null; state.ws.close(); }
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const q = new URLSearchParams({ key: state.key, device: state.deviceId, name: state.deviceName, platform: "web" });
+  const q = new URLSearchParams({ key: state.key, device: state.deviceId, name: state.deviceName, platform: state.platform });
   const ws = new WebSocket(`${proto}//${location.host}/api/v1/ws?${q}`);
   state.ws = ws;
   ws.onopen = () => {
@@ -461,6 +669,7 @@ function connectWS() {
     const m = JSON.parse(ev.data);
     switch (m.type) {
       case "item.added": addItem(m.item); break;
+      case "item.updated": updateItem(m.item); break;
       case "items.deleted": removeItems(m.ids); break;
       case "devices": state.devices = m.devices; renderDevices(); break;
     }
@@ -550,10 +759,18 @@ async function deleteUser(u) {
 // ---------- boot ----------
 
 (async function boot() {
-  // Support links like https://server/#key=<uuid>
-  const m = location.hash.match(/key=([0-9a-fA-F-]{36})/);
-  if (m) {
-    state.key = m[1].toLowerCase();
+  // Support links like https://server/#key=<uuid>. The desktop client also passes
+  // its own device id/name so the window counts as the same device.
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (/^[0-9a-fA-F-]{36}$/.test(h.get("key") || "")) {
+    state.key = h.get("key").toLowerCase();
+    if (/^[A-Za-z0-9_-]{4,64}$/.test(h.get("device") || "")) {
+      state.deviceId = h.get("device");
+      localStorage.setItem(LS.device, state.deviceId);
+    }
+    if (h.get("name")) { state.deviceName = h.get("name").slice(0, 60); localStorage.setItem(LS.name, state.deviceName); }
+    if (/^[a-z]{2,10}$/.test(h.get("platform") || "")) { state.platform = h.get("platform"); localStorage.setItem(LS.platform, state.platform); }
+    if (h.get("device")) localStorage.setItem(LS.key, state.key);
     history.replaceState(null, "", location.pathname);
   }
   if (!state.key || !state.deviceName) { showLogin(); return; }

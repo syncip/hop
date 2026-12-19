@@ -132,3 +132,52 @@ main { max-width: 920px; margin: 0 auto; padding: 20px; }
 .item-text { background: none; border: none; padding: 0; border-radius: 0; font-size: 15px; cursor: pointer; }
 a.button { text-decoration: none; }
 .copyline code { min-width: 0; }
+
+/* v0.3: compact window, filter, settings, sharing */
+button.live { border: none; cursor: pointer; }
+button.live.on::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px; }
+.filter { display: flex; gap: 8px; margin-bottom: 10px; }
+.filter input { flex: 1; padding: 7px 10px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; }
+.card h3 { margin: 0 0 6px; }
+.ttl-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ttl-custom { display: inline-flex; gap: 6px; }
+.ttl-custom input { width: 80px; padding: 4px 8px; }
+.linkish { border: none; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.linkish:hover { color: var(--accent); }
+.inline-select { font-size: 12px; padding: 1px 4px; }
+.tag.shared { margin-left: 0; }
+
+/* Small windows (desktop app window, phones) */
+@media (max-width: 560px) {
+  html { font-size: 14px; }
+  .topbar { padding: 8px 12px; }
+  .brand { font-size: 16px; }
+  .logo { width: 22px; height: 22px; }
+  #whoami { display: none; }
+  main { padding: 10px; }
+  .composer { padding: 8px; }
+  .composer textarea { min-height: 44px; }
+  .composer-bar { gap: 6px; }
+  .composer-bar .button, .composer-bar button { padding: 5px 10px; }
+  .tabs { margin: 12px 0 8px; }
+  .tabs button { padding: 7px 8px; font-size: 13px; }
+  .item, .device { padding: 9px 10px; gap: 9px; }
+  .item-icon { width: 32px; height: 32px; font-size: 10px; border-radius: 8px; }
+  .item-text { font-size: 14px; max-height: 6em; }
+  .actions { padding-left: 41px; }
+  .item.new { animation-duration: .4s; }
+  .empty { padding: 24px 0; }
+}
+.item-secret { display: flex; gap: 10px; align-items: center; }
+.item-secret .dots { letter-spacing: 2px; color: var(--muted); }
+label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+label.check input { width: auto; }
+.item-preview { display: block; max-width: 100%; max-height: 180px; margin-top: 8px; border-radius: 8px; cursor: zoom-in; background: var(--bg); }
+.item-icon.zoomable { cursor: zoom-in; }
+.lightbox { position: fixed; inset: 0; z-index: 30; background: rgba(10, 9, 16, .96); display: flex; flex-direction: column; }
+.lightbox > img { flex: 1; min-height: 0; object-fit: contain; width: 100%; padding: 12px; cursor: zoom-out; }
+.lb-bar { display: flex; gap: 8px; align-items: center; padding: 10px 14px; color: #fff; }
+.lb-bar .lb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-bar .muted { color: #aaa; }
+.lb-bar button { background: transparent; color: #fff; border-color: #fff4; }

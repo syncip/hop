@@ -79,7 +79,7 @@ func main() {
 	data := fs.String("data", env("WURMLOCH_DATA", "./wurmloch-data"), "Datenverzeichnis (WURMLOCH_DATA)")
 	public := fs.String("public-url", env("WURMLOCH_PUBLIC_URL", ""), "Öffentliche URL, z.B. https://clip.example.com (WURMLOCH_PUBLIC_URL)")
 	ttl := fs.Duration("ttl", mustDur(env("WURMLOCH_TTL", "24h")), "Standard-Lebensdauer eines Inhalts (WURMLOCH_TTL)")
-	maxTTL := fs.Duration("max-ttl", mustDur(env("WURMLOCH_MAX_TTL", "168h")), "Maximale Lebensdauer (WURMLOCH_MAX_TTL)")
+	maxTTL := fs.Duration("max-ttl", mustDur(env("WURMLOCH_MAX_TTL", "0")), "Maximale Lebensdauer, 0 = unbegrenzt/„nie löschen“ erlaubt (WURMLOCH_MAX_TTL)")
 	maxFile := fs.Int64("max-file-mb", mustInt(env("WURMLOCH_MAX_FILE_MB", "500")), "Maximale Dateigröße in MB (WURMLOCH_MAX_FILE_MB)")
 	maxItems := fs.Int("max-items", int(mustInt(env("WURMLOCH_MAX_ITEMS", "300"))), "Maximale Anzahl Inhalte pro Nutzer (WURMLOCH_MAX_ITEMS)")
 	fs.Usage = func() {
@@ -158,7 +158,7 @@ func mustInt(s string) int64 {
 }
 
 func serve(cfg server.Config) {
-	if cfg.MaxTTL < cfg.TTL {
+	if cfg.MaxTTL > 0 && cfg.MaxTTL < cfg.TTL {
 		cfg.MaxTTL = cfg.TTL
 	}
 	st, err := store.Open(cfg.DataDir)
