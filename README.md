@@ -47,6 +47,29 @@ curl -fsSL https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/instal
 Am Ende zeigt das Skript die Adresse der Weboberfläche und den **Admin-Schlüssel** an.
 Dasselbe Kommando aktualisiert später auf die neueste Version (Konfiguration und Daten bleiben erhalten).
 
+### 1b. Server per Docker Compose (Alternative)
+
+Image: `ghcr.io/syncip/wurmloch` (amd64, arm64, armv7).
+
+```bash
+mkdir wurmloch && cd wurmloch
+curl -fsSLO https://raw.githubusercontent.com/syncip/wurmloch/main/docker-compose.yml
+docker compose up -d                                   # HTTP auf Port 7420
+docker compose logs wurmloch | grep Schlüssel          # Admin-Schlüssel des ersten Starts
+```
+
+Mit automatischem HTTPS (Caddy, Ports 80/443 müssen erreichbar sein):
+
+```bash
+printf 'WURMLOCH_DOMAIN=clip.example.com\nWURMLOCH_PUBLIC_URL=https://clip.example.com\n' > .env
+docker compose --profile https up -d
+```
+
+Nutzer verwalten: `docker compose exec wurmloch wurmloch-server user add Anna` (ebenso `list`, `reset`, `remove`).
+Aktualisieren: `docker compose pull && docker compose up -d`. Alle Daten liegen im Volume `wurmloch-data`.
+
+> **Warum überhaupt ein Server?** Deine Geräte stecken meist in verschiedenen Netzen hinter NAT und sind selten gleichzeitig online. Der Server ist der Treffpunkt, der Inhalte bis zu ihrem Ablauf bereithält – ein kleiner VPS oder ein Raspberry Pi reicht.
+
 ### 2. Windows
 
 - **Installer:** [`Wurmloch-Setup.exe`](https://github.com/syncip/wurmloch/releases/latest/download/Wurmloch-Setup.exe) – ohne Admin-Rechte, mit Autostart und „Senden an“.

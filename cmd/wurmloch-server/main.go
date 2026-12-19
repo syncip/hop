@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -28,6 +29,7 @@ Verwendung:
   wurmloch-server user reset NAME|ID        Neuen Schlüssel erzeugen (alter wird ungültig)
   wurmloch-server user admin NAME|ID on|off Admin-Recht setzen
   wurmloch-server user remove NAME|ID       Nutzer samt Inhalten löschen
+  wurmloch-server health                   Prüft, ob der lokale Server antwortet
   wurmloch-server version
 
 Optionen (alternativ als Umgebungsvariable):
@@ -117,6 +119,17 @@ func main() {
 			}
 		}
 		userCmd(*data, sub, pos, admin)
+	case "health", "healthcheck":
+		// Used as container health check (the image has no shell or curl).
+		_ = fs.Parse(args)
+		port := (*listen)[strings.LastIndex(*listen, ":")+1:]
+		c := http.Client{Timeout: 3 * time.Second}
+		resp, err := c.Get("http://127.0.0.1:" + port + "/api/v1/info")
+		if err != nil || resp.StatusCode != 200 {
+			fmt.Fprintln(os.Stderr, "ungesund:", err)
+			os.Exit(1)
+		}
+		fmt.Println("ok")
 	case "version", "--version", "-v":
 		fmt.Println("wurmloch-server", version.Version)
 	case "help", "-h", "--help":

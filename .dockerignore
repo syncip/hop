@@ -1,0 +1,5 @@
+android/
+dist/
+.git/
+*.exe
+wurmloch-data/

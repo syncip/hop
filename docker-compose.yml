@@ -1,0 +1,46 @@
+# Wurmloch-Server mit Docker Compose
+#
+#   Nur HTTP (Heimnetz / eigener Reverse-Proxy):   docker compose up -d
+#   Mit automatischem HTTPS über Caddy:            WURMLOCH_DOMAIN in .env setzen, dann
+#                                                  docker compose --profile https up -d
+#
+#   Admin-Schlüssel nach dem ersten Start:          docker compose logs wurmloch | grep Schlüssel
+#   Nutzer anlegen:                                 docker compose exec wurmloch wurmloch-server user add Anna
+#   Aktualisieren:                                  docker compose pull && docker compose up -d
+
+services:
+  wurmloch:
+    image: ghcr.io/syncip/wurmloch:latest
+    container_name: wurmloch
+    restart: unless-stopped
+    ports:
+      - "${WURMLOCH_PORT:-7420}:7420"
+    environment:
+      # Öffentliche Adresse für QR-Codes / Kopplungs-Links, z.B. https://clip.example.com
+      WURMLOCH_PUBLIC_URL: "${WURMLOCH_PUBLIC_URL:-}"
+      # Standard- und maximale Lebensdauer eines Inhalts
+      WURMLOCH_TTL: "${WURMLOCH_TTL:-24h}"
+      WURMLOCH_MAX_TTL: "${WURMLOCH_MAX_TTL:-168h}"
+      WURMLOCH_MAX_FILE_MB: "${WURMLOCH_MAX_FILE_MB:-500}"
+      WURMLOCH_MAX_ITEMS: "${WURMLOCH_MAX_ITEMS:-300}"
+    volumes:
+      - wurmloch-data:/data
+
+  # Optional: HTTPS mit Let's Encrypt. Ports 80/443 müssen aus dem Internet erreichbar sein.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    command: caddy reverse-proxy --from ${WURMLOCH_DOMAIN} --to wurmloch:7420
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      - wurmloch
+
+volumes:
+  wurmloch-data:
+  caddy-data:
