@@ -1,0 +1,239 @@
+// Command wurmloch-server runs the Wurmloch clipboard server and manages its users.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/syncip/wurmloch/internal/server"
+	"github.com/syncip/wurmloch/internal/store"
+	"github.com/syncip/wurmloch/internal/version"
+)
+
+const usage = `Wurmloch-Server – geteilte Zwischenablage für alle deine Geräte
+
+Verwendung:
+  wurmloch-server [serve] [Optionen]        Server starten
+  wurmloch-server user add NAME [--admin]   Nutzer anlegen (gibt den Schlüssel aus)
+  wurmloch-server user list                 Nutzer anzeigen
+  wurmloch-server user reset NAME|ID        Neuen Schlüssel erzeugen (alter wird ungültig)
+  wurmloch-server user admin NAME|ID on|off Admin-Recht setzen
+  wurmloch-server user remove NAME|ID       Nutzer samt Inhalten löschen
+  wurmloch-server version
+
+Optionen (alternativ als Umgebungsvariable):
+`
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+// loadEnvFile reads KEY=VALUE lines (as written by the install script) into the
+// environment, without overriding variables that are already set.
+func loadEnvFile(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `"'`)
+		if os.Getenv(k) == "" {
+			_ = os.Setenv(k, v)
+		}
+	}
+}
+
+func main() {
+	log.SetFlags(log.LstdFlags)
+	loadEnvFile(env("WURMLOCH_ENV_FILE", "/etc/wurmloch/server.env"))
+	args := os.Args[1:]
+	cmd := "serve"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
+	}
+
+	fs := flag.NewFlagSet("wurmloch-server", flag.ExitOnError)
+	listen := fs.String("listen", env("WURMLOCH_LISTEN", ":7420"), "Adresse:Port (WURMLOCH_LISTEN)")
+	data := fs.String("data", env("WURMLOCH_DATA", "./wurmloch-data"), "Datenverzeichnis (WURMLOCH_DATA)")
+	public := fs.String("public-url", env("WURMLOCH_PUBLIC_URL", ""), "Öffentliche URL, z.B. https://clip.example.com (WURMLOCH_PUBLIC_URL)")
+	ttl := fs.Duration("ttl", mustDur(env("WURMLOCH_TTL", "24h")), "Standard-Lebensdauer eines Inhalts (WURMLOCH_TTL)")
+	maxTTL := fs.Duration("max-ttl", mustDur(env("WURMLOCH_MAX_TTL", "168h")), "Maximale Lebensdauer (WURMLOCH_MAX_TTL)")
+	maxFile := fs.Int64("max-file-mb", mustInt(env("WURMLOCH_MAX_FILE_MB", "500")), "Maximale Dateigröße in MB (WURMLOCH_MAX_FILE_MB)")
+	maxItems := fs.Int("max-items", int(mustInt(env("WURMLOCH_MAX_ITEMS", "300"))), "Maximale Anzahl Inhalte pro Nutzer (WURMLOCH_MAX_ITEMS)")
+	fs.Usage = func() {
+		fmt.Fprint(os.Stderr, usage)
+		fs.PrintDefaults()
+	}
+
+	switch cmd {
+	case "serve":
+		_ = fs.Parse(args)
+		serve(server.Config{Listen: *listen, DataDir: *data, PublicURL: *public, TTL: *ttl, MaxTTL: *maxTTL,
+			MaxFile: *maxFile << 20, MaxText: 1 << 20, MaxItems: *maxItems})
+	case "user", "users":
+		if len(args) == 0 {
+			fs.Usage()
+			os.Exit(2)
+		}
+		sub := args[0]
+		rest := args[1:]
+		// allow flags anywhere: collect --admin and --data manually
+		var pos []string
+		admin := false
+		for i := 0; i < len(rest); i++ {
+			a := rest[i]
+			switch {
+			case a == "--admin" || a == "-admin":
+				admin = true
+			case a == "--data" || a == "-data":
+				if i+1 < len(rest) {
+					*data = rest[i+1]
+					i++
+				}
+			case strings.HasPrefix(a, "--data="):
+				*data = strings.TrimPrefix(a, "--data=")
+			default:
+				pos = append(pos, a)
+			}
+		}
+		userCmd(*data, sub, pos, admin)
+	case "version", "--version", "-v":
+		fmt.Println("wurmloch-server", version.Version)
+	case "help", "-h", "--help":
+		fs.Usage()
+	default:
+		fmt.Fprintf(os.Stderr, "Unbekannter Befehl %q\n\n", cmd)
+		fs.Usage()
+		os.Exit(2)
+	}
+}
+
+func mustDur(s string) time.Duration {
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		log.Fatalf("ungültige Dauer %q: %v", s, err)
+	}
+	return d
+}
+
+func mustInt(s string) int64 {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		log.Fatalf("ungültige Zahl %q", s)
+	}
+	return n
+}
+
+func serve(cfg server.Config) {
+	if cfg.MaxTTL < cfg.TTL {
+		cfg.MaxTTL = cfg.TTL
+	}
+	st, err := store.Open(cfg.DataDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(st.Users()) == 0 {
+		_, token, err := st.CreateUser("Admin", true)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("Erster Start: Admin-Nutzer angelegt. Schlüssel: %s", token)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := server.New(cfg, st).Run(ctx); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func userCmd(dataDir, sub string, pos []string, admin bool) {
+	lastDataDir = dataDir
+	cc, done, err := server.NewControlClient(dataDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() {
+		done()
+		fixOwnership(dataDir)
+	}()
+	need := func(n int, what string) {
+		if len(pos) < n {
+			fmt.Fprintf(os.Stderr, "Fehlt: %s\n", what)
+			os.Exit(2)
+		}
+	}
+	printKey := func(u server.UserInfo) {
+		fmt.Printf("Nutzer:    %s (ID %s)\n", u.Name, u.ID)
+		fmt.Printf("Schlüssel: %s\n", u.Key)
+		fmt.Println("\nDen Schlüssel gut aufbewahren – er wird nicht erneut angezeigt.")
+	}
+	switch sub {
+	case "add", "create", "new":
+		need(1, "NAME")
+		u, err := cc.Create(strings.Join(pos, " "), admin)
+		check(err)
+		printKey(u)
+	case "list", "ls":
+		users, err := cc.List()
+		check(err)
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tADMIN\tGERÄTE\tINHALTE\tANGELEGT")
+		for _, u := range users {
+			a := ""
+			if u.Admin {
+				a = "ja"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%s\n", u.ID, u.Name, a, u.Devices, u.Items, u.Created.Local().Format("2006-01-02 15:04"))
+		}
+		_ = tw.Flush()
+	case "reset":
+		need(1, "NAME|ID")
+		u, err := cc.Reset(strings.Join(pos, " "))
+		check(err)
+		printKey(u)
+	case "admin":
+		need(2, "NAME|ID on|off")
+		on := pos[len(pos)-1] == "on" || pos[len(pos)-1] == "ja"
+		u, err := cc.SetAdmin(strings.Join(pos[:len(pos)-1], " "), on)
+		check(err)
+		fmt.Printf("%s ist jetzt %s\n", u.Name, map[bool]string{true: "Admin", false: "kein Admin"}[u.Admin])
+	case "remove", "rm", "delete":
+		need(1, "NAME|ID")
+		u, err := cc.Delete(strings.Join(pos, " "))
+		check(err)
+		fmt.Printf("Nutzer %s gelöscht.\n", u.Name)
+	default:
+		fmt.Fprintf(os.Stderr, "Unbekannter Unterbefehl %q (add, list, reset, admin, remove)\n", sub)
+		os.Exit(2)
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Fehler:", err)
+		fixOwnership(lastDataDir)
+		os.Exit(1)
+	}
+}
+
+var lastDataDir string

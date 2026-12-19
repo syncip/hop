@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Wurmloch</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+
+<section id="login" class="login" hidden>
+  <div class="login-card">
+    <img src="icon.svg" alt="" class="logo-big">
+    <h1>Wurmloch</h1>
+    <p class="muted">Eine Zwischenablage für alle deine Geräte.</p>
+    <form id="login-form">
+      <label>Schlüssel
+        <input id="login-key" autocomplete="off" spellcheck="false" placeholder="xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx" required>
+      </label>
+      <label>Name dieses Geräts
+        <input id="login-device" maxlength="60" required>
+      </label>
+      <button type="submit" class="primary">Verbinden</button>
+      <p id="login-error" class="error" hidden></p>
+    </form>
+  </div>
+</section>
+
+<section id="app" hidden>
+  <header class="topbar">
+    <div class="brand"><img src="icon.svg" alt="" class="logo"> Wurmloch</div>
+    <div class="top-right">
+      <span id="live" class="live" title="Live-Verbindung">offline</span>
+      <span id="whoami" class="muted"></span>
+      <button id="logout" class="ghost small">Abmelden</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="drop" class="composer">
+      <textarea id="text" rows="3" placeholder="Text eingeben oder einfügen – Dateien hierher ziehen oder mit Strg+V einfügen"></textarea>
+      <div class="composer-bar">
+        <button id="send-text" class="primary">Senden</button>
+        <label class="button ghost">Datei wählen<input id="file" type="file" multiple hidden></label>
+        <span class="spacer"></span>
+        <label class="muted small">läuft ab nach
+          <select id="ttl"></select>
+        </label>
+      </div>
+      <div id="uploads"></div>
+    </div>
+
+    <nav class="tabs">
+      <button data-tab="items" class="active">Inhalte <span id="count-items" class="badge">0</span></button>
+      <button data-tab="devices">Geräte <span id="count-devices" class="badge">0</span></button>
+      <button data-tab="pair">Gerät verbinden</button>
+      <button data-tab="users" id="tab-users" hidden>Nutzer</button>
+    </nav>
+
+    <section id="tab-items" class="tab">
+      <div class="tab-head">
+        <span id="usage" class="muted small"></span>
+        <button id="clear" class="ghost small danger">Alles löschen</button>
+      </div>
+      <ul id="items" class="items"></ul>
+      <p id="items-empty" class="empty">Noch nichts im Wurmloch. Kopiere etwas auf einem deiner Geräte oder sende es hier.</p>
+    </section>
+
+    <section id="tab-devices" class="tab" hidden>
+      <ul id="devices" class="devices"></ul>
+    </section>
+
+    <section id="tab-pair" class="tab" hidden>
+      <div class="pair">
+        <div>
+          <h3>Handy verbinden</h3>
+          <p class="muted">In der Wurmloch-App auf „QR-Code scannen“ tippen.</p>
+          <img id="qr" alt="QR-Code zum Verbinden" class="qr">
+        </div>
+        <div>
+          <h3>Zugangsdaten</h3>
+          <p class="muted small">Server</p>
+          <div class="copyline"><code id="pair-server"></code><button class="ghost small" data-copy="pair-server">Kopieren</button></div>
+          <p class="muted small">Schlüssel – wie ein Passwort behandeln</p>
+          <div class="copyline"><code id="pair-key" class="secret"></code><button class="ghost small" data-copy="pair-key">Kopieren</button></div>
+          <p class="muted small">Kopplungs-Link (für Desktop-Client: <code>wurmloch pair &lt;Link&gt;</code>)</p>
+          <div class="copyline"><code id="pair-link" class="secret"></code><button class="ghost small" data-copy="pair-link">Kopieren</button></div>
+          <h3>Clients installieren</h3>
+          <p class="small">Linux (Debian/Ubuntu):</p>
+          <pre>curl -fsSL https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-client.sh | bash</pre>
+          <p class="small">Windows (PowerShell):</p>
+          <pre>irm https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-client.ps1 | iex</pre>
+          <p class="small">Android, Windows-Installer &amp; portable Version: <a href="https://github.com/syncip/wurmloch/releases/latest" target="_blank" rel="noopener">GitHub Releases</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-users" class="tab" hidden>
+      <form id="user-form" class="user-form">
+        <input id="user-name" placeholder="Name des neuen Nutzers" maxlength="60" required>
+        <label class="small"><input type="checkbox" id="user-admin"> Admin</label>
+        <button class="primary" type="submit">Nutzer anlegen</button>
+      </form>
+      <div id="user-created" class="notice" hidden>
+        <img id="user-qr" alt="" class="qr small-qr">
+        <div>
+          <strong id="user-created-title"></strong>
+          <p class="muted small">Schlüssel – wird nur jetzt angezeigt:</p>
+          <div class="copyline"><code id="user-created-key"></code><button class="ghost small" data-copy="user-created-key">Kopieren</button></div>
+          <button class="ghost small" id="user-created-close">Schließen</button>
+        </div>
+      </div>
+      <ul id="users" class="devices"></ul>
+    </section>
+  </main>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+</body>
+</html>

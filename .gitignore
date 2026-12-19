@@ -1,0 +1,15 @@
+/dist/
+*.exe
+*.syso
+/wurmloch-data/
+/android/local.properties
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/.kotlin/
+*.keystore
+*.jks
+keystore.properties
+.DS_Store
+.idea/
+.vscode/

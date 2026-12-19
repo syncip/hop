@@ -1,0 +1,182 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag, z.B. v0.1.0 (muss existieren)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  linux:
+    name: Server + Linux-Client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go vet ./... && go test ./...
+      - name: Build
+        run: |
+          set -e
+          V="${TAG}"
+          LDF="-s -w -X github.com/syncip/wurmloch/internal/version.Version=${V}"
+          mkdir -p dist out
+          build() { # goos goarch goarm name pkg
+            d="out/$4_$1_$2${3:+v$3}"; mkdir -p "$d"
+            ext=""; [ "$1" = windows ] && ext=".exe"
+            CGO_ENABLED=0 GOOS=$1 GOARCH=$2 GOARM=$3 go build -trimpath -ldflags "$LDF" -o "$d/$4$ext" "./cmd/$4"
+            cp LICENSE "$d/" 2>/dev/null || true
+            cp packaging/icons/wurmloch-256.png "$d/wurmloch.png"
+            arch="$2"; [ "$2" = arm ] && arch="armv$3"
+            if [ "$1" = windows ]; then
+              (cd "$d" && zip -q -r "../../dist/$4_$1_${arch}.zip" .)
+            else
+              tar -czf "dist/$4_$1_${arch}.tar.gz" -C "$d" .
+            fi
+          }
+          for a in amd64 arm64; do build linux $a "" wurmloch-server; build linux $a "" wurmloch; done
+          build linux arm 7 wurmloch-server
+          build linux arm 7 wurmloch
+          build windows amd64 "" wurmloch-server
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+
+  windows:
+    name: Windows-Client (Setup + portabel)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = $env:TAG
+          $num = ($v.TrimStart('v') -split '[-+]')[0]
+          if ($num -notmatch '^\d+\.\d+\.\d+$') { $num = '0.0.0' }
+          go install github.com/tc-hib/go-winres@latest
+          & "$(go env GOPATH)\bin\go-winres.exe" simply --icon packaging/icons/wurmloch-256.png --manifest gui `
+            --product-name Wurmloch --file-description "Wurmloch – geteilte Zwischenablage" `
+            --file-version "$num.0" --product-version "$num.0" --copyright "MIT License" --arch amd64 --out cmd/wurmloch/rsrc
+          $ldf = "-s -w -X github.com/syncip/wurmloch/internal/version.Version=$v"
+          New-Item -ItemType Directory -Force dist/windows | Out-Null
+          $env:CGO_ENABLED = '0'
+          go build -trimpath -ldflags "$ldf -H=windowsgui -X main.guiBuild=1" -o dist/windows/wurmloch.exe ./cmd/wurmloch
+          go build -trimpath -ldflags "$ldf" -o dist/windows/wurmloch-cli.exe ./cmd/wurmloch
+          Copy-Item LICENSE dist/windows/LICENSE.txt -ErrorAction SilentlyContinue
+          Compress-Archive -Force dist/windows/* dist/wurmloch_windows_amd64.zip
+          # portable: marker file keeps config next to the exe
+          New-Item -ItemType Directory -Force dist/portable/Wurmloch | Out-Null
+          Copy-Item dist/windows/* dist/portable/Wurmloch/
+          Set-Content -Encoding utf8 dist/portable/Wurmloch/portable.txt "Portabler Modus: Die Konfiguration (wurmloch.json) liegt in diesem Ordner."
+          Compress-Archive -Force dist/portable/Wurmloch dist/Wurmloch-portable_windows_amd64.zip
+          # installer
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$num" "/DSrcDir=..\..\dist\windows" packaging\windows\wurmloch.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*.zip
+            dist/*.exe
+
+  android:
+    name: Android-App
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          WURMLOCH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          WURMLOCH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          WURMLOCH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export WURMLOCH_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          else
+            echo "::warning::Kein Signatur-Schlüssel hinterlegt – APK wird mit Debug-Schlüssel signiert."
+          fi
+          V="${TAG#v}"
+          IFS=. read -r MA MI PA <<< "${V%%-*}"
+          export WURMLOCH_VERSION="$V"
+          export WURMLOCH_VERSION_CODE=$(( ${MA:-0} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))
+          [ "$WURMLOCH_VERSION_CODE" -gt 0 ] || export WURMLOCH_VERSION_CODE=1
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk ../dist/Wurmloch-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*.apk
+
+  release:
+    needs: [linux, windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## Installation
+
+          **Server (Ubuntu/Debian):**
+          ```bash
+          curl -fsSL https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-server.sh | sudo bash -s -- --domain clip.example.com
+          ```
+
+          **Linux-Client:**
+          ```bash
+          curl -fsSL https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-client.sh | bash
+          ```
+
+          **Windows:** `Wurmloch-Setup.exe` (Installer), `Wurmloch-portable_windows_amd64.zip` (portabel) oder
+          ```powershell
+          irm https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-client.ps1 | iex
+          ```
+
+          **Android:** `Wurmloch-android.apk` herunterladen und installieren.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "Wurmloch $TAG" --notes-file notes.md --generate-notes
+          fi

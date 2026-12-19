@@ -1,0 +1,179 @@
+// Package client contains everything the desktop client needs: configuration,
+// the HTTP/websocket API client, clipboard access and the background sync agent.
+package client
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+type Config struct {
+	Server      string `json:"server"`
+	Key         string `json:"key"`
+	DeviceID    string `json:"device_id"`
+	DeviceName  string `json:"device_name"`
+	AutoSend    bool   `json:"auto_send"`
+	AutoReceive bool   `json:"auto_receive"`
+	DownloadDir string `json:"download_dir,omitempty"`
+
+	path string
+}
+
+// Portable reports whether the client runs in portable mode: a file named
+// "portable" or "wurmloch.json" next to the executable keeps all data there.
+func Portable() bool {
+	dir := exeDir()
+	if dir == "" {
+		return false
+	}
+	for _, n := range []string{"portable", "portable.txt", "wurmloch.json"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func exeDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	return filepath.Dir(exe)
+}
+
+func ConfigPath() string {
+	if p := os.Getenv("WURMLOCH_CONFIG"); p != "" {
+		return p
+	}
+	if Portable() {
+		return filepath.Join(exeDir(), "wurmloch.json")
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		dir = "."
+	}
+	name := "wurmloch"
+	if runtime.GOOS == "windows" {
+		name = "Wurmloch"
+	}
+	return filepath.Join(dir, name, "config.json")
+}
+
+func defaultDeviceName() string {
+	h, _ := os.Hostname()
+	if h == "" {
+		h = "Computer"
+	}
+	return h
+}
+
+func Load() (*Config, error) {
+	p := ConfigPath()
+	c := &Config{path: p, AutoSend: true, AutoReceive: true}
+	b, err := os.ReadFile(p)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if len(b) > 0 {
+		if err := json.Unmarshal(b, c); err != nil {
+			return nil, fmt.Errorf("Konfiguration %s fehlerhaft: %w", p, err)
+		}
+	}
+	changed := false
+	if c.DeviceID == "" {
+		var r [9]byte
+		_, _ = rand.Read(r[:])
+		c.DeviceID = runtime.GOOS + "-" + hex.EncodeToString(r[:])
+		changed = true
+	}
+	if c.DeviceName == "" {
+		c.DeviceName = defaultDeviceName()
+		changed = true
+	}
+	if changed && c.Configured() {
+		_ = c.Save()
+	}
+	return c, nil
+}
+
+func (c *Config) Path() string { return c.path }
+
+func (c *Config) Configured() bool { return c.Server != "" && c.Key != "" }
+
+func (c *Config) Save() error {
+	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(c, "", "  ")
+	tmp := c.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, c.path)
+}
+
+// NormalizeServer turns user input like "clip.example.com" into a base URL.
+func NormalizeServer(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", errors.New("Server-Adresse fehlt")
+	}
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", fmt.Errorf("ungültige Server-Adresse %q", s)
+	}
+	return strings.TrimRight(u.Scheme+"://"+u.Host+u.Path, "/"), nil
+}
+
+// ParsePairLink reads wurmloch://pair?server=...&key=... links.
+func ParsePairLink(link string) (server, key string, err error) {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || u.Scheme != "wurmloch" {
+		return "", "", errors.New("kein gültiger Wurmloch-Link (wurmloch://pair?...)")
+	}
+	q := u.Query()
+	server, key = q.Get("server"), q.Get("key")
+	if server == "" || key == "" {
+		return "", "", errors.New("Link enthält keinen Server oder Schlüssel")
+	}
+	server, err = NormalizeServer(server)
+	return server, strings.ToLower(key), err
+}
+
+func (c *Config) Downloads() string {
+	if c.DownloadDir != "" {
+		return c.DownloadDir
+	}
+	return defaultDownloads()
+}
+
+func defaultDownloads() string {
+	home, _ := os.UserHomeDir()
+	if runtime.GOOS == "linux" {
+		// honour XDG user dirs if present
+		if b, err := os.ReadFile(filepath.Join(home, ".config", "user-dirs.dirs")); err == nil {
+			for _, line := range strings.Split(string(b), "\n") {
+				if strings.HasPrefix(line, "XDG_DOWNLOAD_DIR=") {
+					v := strings.Trim(strings.TrimPrefix(line, "XDG_DOWNLOAD_DIR="), `"`)
+					return strings.ReplaceAll(v, "$HOME", home)
+				}
+			}
+		}
+	}
+	return filepath.Join(home, "Downloads")
+}

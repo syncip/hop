@@ -1,0 +1,392 @@
+// Package tray implements the Wurmloch system tray app for Windows and Linux.
+package tray
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+	"log"
+	"net"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"fyne.io/systray"
+
+	"github.com/syncip/wurmloch/internal/client"
+	"github.com/syncip/wurmloch/internal/version"
+)
+
+var (
+	//go:embed icon.png
+	iconPNG []byte
+	//go:embed icon_off.png
+	iconOffPNG []byte
+	//go:embed icon.ico
+	iconICO []byte
+	//go:embed icon_off.ico
+	iconOffICO []byte
+)
+
+func icon(online bool) []byte {
+	if runtime.GOOS == "windows" {
+		if online {
+			return iconICO
+		}
+		return iconOffICO
+	}
+	if online {
+		return iconPNG
+	}
+	return iconOffPNG
+}
+
+const slots = 10
+const lockAddr = "127.0.0.1:47420"
+
+type app struct {
+	cfg      *client.Config
+	settings *client.SettingsUI
+
+	mu     sync.Mutex
+	agent  *client.Agent
+	cancel context.CancelFunc
+
+	mStatus   *systray.MenuItem
+	mOpen     *systray.MenuItem
+	mSendClip *systray.MenuItem
+	mSendFile *systray.MenuItem
+	mRecent   *systray.MenuItem
+	mSlots    [slots]*systray.MenuItem
+	slotItems [slots]client.Item
+	mAutoSend *systray.MenuItem
+	mAutoRecv *systray.MenuItem
+	mAutostrt *systray.MenuItem
+	mSettings *systray.MenuItem
+	mQuit     *systray.MenuItem
+}
+
+// Run starts the tray app and blocks until it quits.
+func Run(cfg *client.Config) {
+	ln, err := net.Listen("tcp", lockAddr)
+	if err != nil {
+		// Another instance runs: ask it to show the web UI and leave.
+		if c, err := net.DialTimeout("tcp", lockAddr, time.Second); err == nil {
+			_, _ = c.Write([]byte("open\n"))
+			_ = c.Close()
+		}
+		return
+	}
+	a := &app{cfg: cfg}
+	a.settings = &client.SettingsUI{Cfg: cfg, OnSaved: a.restart}
+	go a.acceptSignals(ln)
+	systray.Run(a.onReady, a.onExit)
+}
+
+func (a *app) acceptSignals(ln net.Listener) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		buf := make([]byte, 16)
+		n, _ := c.Read(buf)
+		_ = c.Close()
+		if strings.TrimSpace(string(buf[:n])) == "open" {
+			a.openUI()
+		}
+	}
+}
+
+func (a *app) onReady() {
+	systray.SetIcon(icon(false))
+	systray.SetTitle("")
+	systray.SetTooltip("Wurmloch")
+
+	a.mStatus = systray.AddMenuItem("Wurmloch – verbinde …", "")
+	a.mStatus.Disable()
+	systray.AddSeparator()
+	a.mOpen = systray.AddMenuItem("Wurmloch öffnen", "Alle Inhalte und Geräte im Browser-Fenster anzeigen")
+	a.mSendClip = systray.AddMenuItem("Zwischenablage jetzt senden", "")
+	a.mSendFile = systray.AddMenuItem("Datei senden …", "")
+	a.mRecent = systray.AddMenuItem("Letzte Inhalte", "Klick: Text kopieren bzw. Datei herunterladen")
+	for i := range a.mSlots {
+		a.mSlots[i] = a.mRecent.AddSubMenuItem("", "")
+		a.mSlots[i].Hide()
+	}
+	systray.AddSeparator()
+	a.mAutoSend = systray.AddMenuItemCheckbox("Kopierten Text automatisch senden", "", a.cfg.AutoSend)
+	a.mAutoRecv = systray.AddMenuItemCheckbox("Empfangenen Text automatisch einfügen", "", a.cfg.AutoReceive)
+	startLabel := "Beim Anmelden starten"
+	a.mAutostrt = systray.AddMenuItemCheckbox(startLabel, "", client.AutostartEnabled())
+	a.mSettings = systray.AddMenuItem("Einstellungen …", "")
+	systray.AddSeparator()
+	about := systray.AddMenuItem("Wurmloch "+version.Version+portableNote(), "")
+	about.Disable()
+	a.mQuit = systray.AddMenuItem("Beenden", "")
+
+	for i := range a.mSlots {
+		go func(i int) {
+			for range a.mSlots[i].ClickedCh {
+				a.useSlot(i)
+			}
+		}(i)
+	}
+	go a.loop()
+
+	if a.cfg.Configured() {
+		a.start()
+	} else {
+		a.mStatus.SetTitle("Nicht eingerichtet")
+		a.openSettings()
+	}
+}
+
+func portableNote() string {
+	if client.Portable() {
+		return " (portabel)"
+	}
+	return ""
+}
+
+func (a *app) onExit() {
+	a.mu.Lock()
+	if a.cancel != nil {
+		a.cancel()
+	}
+	a.mu.Unlock()
+}
+
+func (a *app) loop() {
+	for {
+		select {
+		case <-a.mOpen.ClickedCh:
+			a.openUI()
+		case <-a.mSendClip.ClickedCh:
+			go a.sendClipboard()
+		case <-a.mSendFile.ClickedCh:
+			go a.sendFiles()
+		case <-a.mAutoSend.ClickedCh:
+			a.cfg.AutoSend = !a.cfg.AutoSend
+			setChecked(a.mAutoSend, a.cfg.AutoSend)
+			_ = a.cfg.Save()
+		case <-a.mAutoRecv.ClickedCh:
+			a.cfg.AutoReceive = !a.cfg.AutoReceive
+			setChecked(a.mAutoRecv, a.cfg.AutoReceive)
+			_ = a.cfg.Save()
+		case <-a.mAutostrt.ClickedCh:
+			on := !client.AutostartEnabled()
+			if err := client.SetAutostart(on); err != nil {
+				client.Notify("Wurmloch", "Autostart konnte nicht geändert werden: "+err.Error())
+			}
+			setChecked(a.mAutostrt, client.AutostartEnabled())
+		case <-a.mSettings.ClickedCh:
+			a.openSettings()
+		case <-a.mQuit.ClickedCh:
+			systray.Quit()
+			return
+		}
+	}
+}
+
+func setChecked(m *systray.MenuItem, on bool) {
+	if on {
+		m.Check()
+	} else {
+		m.Uncheck()
+	}
+}
+
+func (a *app) start() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.cancel != nil {
+		a.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cancel = cancel
+	ag := client.NewAgent(client.NewAPI(a.cfg))
+	a.agent = ag
+	ag.OnChange = func() { a.render(ag) }
+	ag.OnIncoming = func(it client.Item) {
+		if it.Kind == "file" {
+			client.Notify("Datei im Wurmloch: "+it.FileName, fmt.Sprintf("von %s · %s – über das Tray-Menü herunterladen", it.DeviceName, human(it.Size)))
+		}
+	}
+	ag.OnAuthFail = func() {
+		a.mStatus.SetTitle("Schlüssel ungültig – bitte Einstellungen prüfen")
+	}
+	go ag.Run(ctx)
+}
+
+func (a *app) restart() {
+	setChecked(a.mAutoSend, a.cfg.AutoSend)
+	setChecked(a.mAutoRecv, a.cfg.AutoReceive)
+	a.start()
+}
+
+func (a *app) currentAgent() *client.Agent {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.agent
+}
+
+func (a *app) render(ag *client.Agent) {
+	if ag != a.currentAgent() {
+		return
+	}
+	online, errText := ag.Status()
+	systray.SetIcon(icon(online))
+	items := ag.Items()
+	if online {
+		a.mStatus.SetTitle(fmt.Sprintf("Verbunden · %d Inhalte", len(items)))
+		systray.SetTooltip("Wurmloch – verbunden")
+	} else {
+		t := "Offline – verbinde erneut …"
+		if errText != "" && len(errText) < 60 {
+			t = "Offline: " + errText
+		}
+		a.mStatus.SetTitle(t)
+		systray.SetTooltip("Wurmloch – offline")
+	}
+	for i := range a.mSlots {
+		if i < len(items) {
+			it := items[i]
+			a.slotItems[i] = it
+			prefix := "📋 "
+			if it.Kind == "file" {
+				prefix = "📄 "
+			}
+			a.mSlots[i].SetTitle(prefix + it.Title(48))
+			a.mSlots[i].SetTooltip(fmt.Sprintf("von %s", it.DeviceName))
+			a.mSlots[i].Show()
+		} else {
+			a.mSlots[i].Hide()
+		}
+	}
+	if len(items) == 0 {
+		a.mRecent.Disable()
+	} else {
+		a.mRecent.Enable()
+	}
+}
+
+func (a *app) useSlot(i int) {
+	ag := a.currentAgent()
+	if ag == nil {
+		return
+	}
+	it := a.slotItems[i]
+	if it.Kind == "text" {
+		if err := ag.CopyToClipboard(it.Text); err != nil {
+			client.Notify("Wurmloch", "Kopieren fehlgeschlagen: "+err.Error())
+		}
+		return
+	}
+	go func() {
+		path, err := ag.API.Download(it, a.cfg.Downloads(), nil)
+		if err != nil {
+			client.Notify("Download fehlgeschlagen", err.Error())
+			return
+		}
+		client.Notify("Heruntergeladen", path)
+		_ = client.RevealFile(path)
+	}()
+}
+
+func (a *app) sendClipboard() {
+	ag := a.currentAgent()
+	if ag == nil {
+		a.openSettings()
+		return
+	}
+	if _, err := ag.SendClipboard(); err != nil {
+		client.Notify("Wurmloch", err.Error())
+	}
+}
+
+func (a *app) sendFiles() {
+	ag := a.currentAgent()
+	if ag == nil {
+		a.openSettings()
+		return
+	}
+	files, err := pickFiles()
+	if err != nil {
+		client.Notify("Wurmloch", err.Error())
+		return
+	}
+	for _, f := range files {
+		it, err := ag.API.SendFile(f, 0, nil)
+		if err != nil {
+			client.Notify("Senden fehlgeschlagen", err.Error())
+			continue
+		}
+		client.Notify("Gesendet", it.FileName)
+	}
+}
+
+func (a *app) openUI() {
+	if !a.cfg.Configured() {
+		a.openSettings()
+		return
+	}
+	if err := client.OpenAppWindow(a.cfg.Server + "/#key=" + a.cfg.Key); err != nil {
+		log.Print(err)
+	}
+}
+
+func (a *app) openSettings() {
+	u, err := a.settings.URL()
+	if err != nil {
+		client.Notify("Wurmloch", err.Error())
+		return
+	}
+	_ = client.OpenAppWindow(u)
+}
+
+func human(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
+}
+
+// pickFiles shows a native file dialog.
+func pickFiles() ([]string, error) {
+	var out []byte
+	var err error
+	switch runtime.GOOS {
+	case "windows":
+		ps := `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; $d.Title = 'Wurmloch – Dateien senden'; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.FileNames -join "` + "`n" + `" }`
+		cmd := exec.Command("powershell", "-NoProfile", "-STA", "-Command", ps)
+		hideCmd(cmd)
+		out, err = cmd.Output()
+	default:
+		if p, e := exec.LookPath("zenity"); e == nil {
+			out, err = exec.Command(p, "--file-selection", "--multiple", "--separator=\n", "--title=Wurmloch – Dateien senden").Output()
+		} else if p, e := exec.LookPath("kdialog"); e == nil {
+			out, err = exec.Command(p, "--getopenfilename", os.Getenv("HOME"), "--multiple", "--separate-output").Output()
+		} else {
+			return nil, fmt.Errorf("kein Dateidialog gefunden (zenity oder kdialog installieren) – alternativ: wurmloch send DATEI")
+		}
+	}
+	if err != nil {
+		return nil, nil // cancelled
+	}
+	var files []string
+	for _, l := range strings.Split(strings.ReplaceAll(string(out), "\r", ""), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			files = append(files, l)
+		}
+	}
+	return files, nil
+}

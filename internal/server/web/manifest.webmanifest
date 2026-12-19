@@ -1,0 +1,9 @@
+{
+  "name": "Wurmloch",
+  "short_name": "Wurmloch",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#12111a",
+  "theme_color": "#6a4cff",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
