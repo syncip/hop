@@ -123,6 +123,31 @@ fun Root(vm: MainViewModel) {
             if (vm.configured) MainScreen(vm) else SetupScreen(vm)
         }
     }
+    if (vm.showUpdateDialog) vm.update?.let { UpdateDialog(vm, it) }
+}
+
+@Composable
+fun UpdateDialog(vm: MainViewModel, u: AppUpdate) {
+    val progress = vm.updateProgress
+    AlertDialog(
+        onDismissRequest = { if (progress == null) vm.showUpdateDialog = false },
+        icon = { Icon(Icons.Default.SystemUpdate, null) },
+        title = { Text("Update auf ${u.tag}") },
+        text = {
+            Column {
+                Text("Installiert ist ${BuildConfig.VERSION_NAME}. Die neue Version wird heruntergeladen und installiert – deine Einstellungen bleiben erhalten.")
+                if (progress != null) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { vm.installUpdate() }, enabled = progress == null) { Text("Jetzt aktualisieren") }
+        },
+        dismissButton = {
+            TextButton(onClick = { vm.showUpdateDialog = false }, enabled = progress == null) { Text("Später") }
+        },
+    )
 }
 
 // ---------------- setup ----------------
@@ -220,6 +245,11 @@ fun MainScreen(vm: MainViewModel) {
                 }
             },
             actions = {
+                if (vm.update != null) {
+                    IconButton(onClick = { vm.showUpdateDialog = true }) {
+                        Icon(Icons.Default.SystemUpdate, "Update verfügbar", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
                 IconButton(onClick = { vm.refresh() }) { Icon(Icons.Default.Refresh, "Aktualisieren") }
                 IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Einstellungen") }
             },
@@ -424,6 +454,7 @@ fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(vm.prefs.deviceName) }
     var bg by remember { mutableStateOf(vm.prefs.backgroundSync) }
     var autoCopy by remember { mutableStateOf(vm.prefs.autoCopy) }
+    var autoUpdate by remember { mutableStateOf(vm.prefs.autoUpdateCheck) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -447,7 +478,12 @@ fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                         "Aus jeder App: Teilen → „Ins Wurmloch“.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SwitchRow("Automatisch nach Updates suchen", null, autoUpdate) {
+                    autoUpdate = it
+                    vm.prefs.autoUpdateCheck = it
+                }
                 Text("Server: ${vm.prefs.server}\nVersion ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick = { vm.checkForUpdate(true) }) { Text("Jetzt nach Updates suchen") }
                 TextButton(onClick = { confirmDisconnect = true }) { Text("Verbindung trennen", color = MaterialTheme.colorScheme.error) }
             }
         },

@@ -13,10 +13,10 @@ type Agent struct {
 	API *API
 
 	// Callbacks (all optional). They may be called from any goroutine.
-	OnChange   func()                    // item list or connection state changed
-	OnIncoming func(Item)                // an item from another device arrived
-	OnAuthFail func()                    // the key was rejected
-	OnSent     func(Item)                // the agent sent the local clipboard
+	OnChange   func()     // item list or connection state changed
+	OnIncoming func(Item) // an item from another device arrived
+	OnAuthFail func()     // the key was rejected
+	OnSent     func(Item) // the agent sent the local clipboard
 
 	mu         sync.Mutex
 	items      []Item

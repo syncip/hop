@@ -56,6 +56,8 @@ Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; Value
 
 [Run]
 Filename: "{app}\wurmloch.exe"; Description: "Wurmloch starten"; Flags: nowait postinstall skipifsilent
+; silent updates started from the app: start it again afterwards
+Filename: "{app}\wurmloch.exe"; Parameters: "tray --after-update"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 Filename: "taskkill"; Parameters: "/F /IM wurmloch.exe"; Flags: runhidden; RunOnceId: "KillWurmloch"

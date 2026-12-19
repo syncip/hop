@@ -92,6 +92,34 @@ class SyncService : Service() {
                 else -> {}
             }
         }.also { it.start() }
+        scheduleUpdateCheck(60_000L)
+    }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun scheduleUpdateCheck(delay: Long) {
+        handler.postDelayed({
+            (application as WurmlochApp).scope.launch {
+                val u = runCatching { Updater.check(this@SyncService) }.getOrNull()
+                if (u != null && Prefs(this@SyncService).notifiedUpdate != u.tag) {
+                    Prefs(this@SyncService).notifiedUpdate = u.tag
+                    notifyUpdate(u)
+                }
+            }
+            scheduleUpdateCheck(12 * 60 * 60 * 1000L)
+        }, delay)
+    }
+
+    private fun notifyUpdate(u: AppUpdate) {
+        val open = PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(this, CH_INCOMING)
+            .setSmallIcon(R.drawable.ic_stat_wurmloch)
+            .setContentTitle("Wurmloch ${u.tag} ist verfügbar")
+            .setContentText("Tippen, um zu aktualisieren")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(42, n) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -100,6 +128,7 @@ class SyncService : Service() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         live?.stop()
         super.onDestroy()
     }

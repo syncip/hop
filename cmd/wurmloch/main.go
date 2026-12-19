@@ -20,6 +20,7 @@ import (
 
 	"github.com/syncip/wurmloch/internal/client"
 	"github.com/syncip/wurmloch/internal/tray"
+	"github.com/syncip/wurmloch/internal/update"
 	"github.com/syncip/wurmloch/internal/version"
 )
 
@@ -44,6 +45,7 @@ Verwendung:
   wurmloch open                 Web-Oberfläche öffnen
   wurmloch autostart on|off     Beim Anmelden starten
   wurmloch status               Konfiguration und Verbindung prüfen
+  wurmloch update [--check]     Auf neue Version prüfen und installieren
   wurmloch version
 
 Optionen für send: --ttl 1h (Lebensdauer, Standard vom Server)
@@ -59,7 +61,7 @@ func main() {
 	}
 	if len(args) == 0 {
 		if guiBuild == "1" || hasDesktop() {
-			tray.Run(cfg)
+			tray.Run(cfg, false)
 			return
 		}
 		fmt.Print(usage)
@@ -68,7 +70,7 @@ func main() {
 	cmd, rest := args[0], args[1:]
 	switch cmd {
 	case "tray", "gui":
-		tray.Run(cfg)
+		tray.Run(cfg, len(rest) > 0 && rest[0] == "--after-update")
 	case "setup", "config":
 		setup(cfg)
 	case "pair":
@@ -94,6 +96,8 @@ func main() {
 		fmt.Println("Autostart:", map[bool]string{true: "an", false: "aus"}[client.AutostartEnabled()])
 	case "status":
 		status(cfg)
+	case "update", "upgrade":
+		selfUpdate(len(rest) > 0 && (rest[0] == "--check" || rest[0] == "-c"))
 	case "version", "--version", "-v":
 		fmt.Println("wurmloch", version.Version)
 	case "help", "-h", "--help":
@@ -154,7 +158,7 @@ func prompt(r *bufio.Reader, label, def string) string {
 
 func setup(cfg *client.Config) {
 	if guiBuild == "1" {
-		tray.Run(cfg)
+		tray.Run(cfg, false)
 		return
 	}
 	r := bufio.NewReader(os.Stdin)
@@ -460,4 +464,30 @@ func status(cfg *client.Config) {
 		os.Exit(1)
 	}
 	fmt.Printf("Verbindung:    ok – Nutzer %s, Server-Version %s\n", me.User.Name, me.Server.Version)
+}
+
+func selfUpdate(checkOnly bool) {
+	update.Cleanup()
+	if update.IsDevBuild() {
+		fail(errors.New("Entwicklerversion – Updates bitte über das Install-Skript oder " + update.ReleasePage))
+	}
+	ctx := context.Background()
+	rel, err := update.Check(ctx)
+	check(err)
+	if rel == nil {
+		done("Wurmloch " + version.Version + " ist aktuell.")
+		return
+	}
+	fmt.Printf("Neue Version verfügbar: %s (installiert: %s)\n", rel.Tag, version.Version)
+	if checkOnly {
+		return
+	}
+	res, err := update.Install(ctx, rel, progressPrinter("Download"))
+	fmt.Fprintln(os.Stderr)
+	check(err)
+	if res == update.Quit {
+		done("Installer gestartet – Wurmloch wird aktualisiert und neu gestartet.")
+		return
+	}
+	done("Aktualisiert auf " + rel.Tag + ". Eine laufende Tray-App bitte neu starten.")
 }

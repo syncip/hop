@@ -21,7 +21,7 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("nicht gefunden")
+	ErrNotFound  = errors.New("nicht gefunden")
 	ErrLastAdmin = errors.New("der letzte Admin kann nicht entfernt werden")
 )
 

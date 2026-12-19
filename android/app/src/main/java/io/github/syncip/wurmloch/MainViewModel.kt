@@ -28,6 +28,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var message by mutableStateOf<String?>(null)
 
+    var update by mutableStateOf<AppUpdate?>(null)
+        private set
+    var showUpdateDialog by mutableStateOf(false)
+    var updateProgress by mutableStateOf<Float?>(null)
+        private set
+
     val items = mutableStateListOf<Item>()
     val devices = mutableStateListOf<Device>()
 
@@ -61,6 +67,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStart() {
         if (configured) live.start()
+        checkForUpdate(false)
+    }
+
+    fun checkForUpdate(manual: Boolean) = viewModelScope.launch {
+        if (Updater.isDevBuild) {
+            if (manual) message = "Entwicklerversion – keine Updates"
+            return@launch
+        }
+        try {
+            val u = Updater.check(getApplication(), force = manual)
+            val isNew = u != null && u.tag != update?.tag
+            update = u
+            if (u != null && (manual || isNew)) showUpdateDialog = true
+            if (u == null && manual) message = "Wurmloch ist aktuell (${BuildConfig.VERSION_NAME})"
+        } catch (e: Exception) {
+            if (manual) message = e.message
+        }
+    }
+
+    fun installUpdate() = viewModelScope.launch {
+        val u = update ?: return@launch
+        val ctx = getApplication<Application>()
+        if (!Updater.canInstall(ctx)) {
+            message = "Bitte „Installation aus dieser Quelle zulassen“ aktivieren und dann erneut tippen."
+            Updater.openInstallPermission(ctx)
+            return@launch
+        }
+        try {
+            updateProgress = 0f
+            val apk = Updater.download(ctx, u) { p -> updateProgress = p }
+            showUpdateDialog = false
+            Updater.install(ctx, apk)
+        } catch (e: Exception) {
+            message = "Update fehlgeschlagen: ${e.message}"
+        } finally {
+            updateProgress = null
+        }
     }
 
     fun onStop() = live.stop()

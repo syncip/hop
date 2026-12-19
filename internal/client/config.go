@@ -23,6 +23,8 @@ type Config struct {
 	AutoSend    bool   `json:"auto_send"`
 	AutoReceive bool   `json:"auto_receive"`
 	DownloadDir string `json:"download_dir,omitempty"`
+	// NoUpdateCheck disables the automatic check for new versions.
+	NoUpdateCheck bool `json:"no_update_check,omitempty"`
 
 	path string
 }

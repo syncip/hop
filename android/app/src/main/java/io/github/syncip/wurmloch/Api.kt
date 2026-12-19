@@ -44,6 +44,25 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("auto_copy", true)
         set(v) = sp.edit().putBoolean("auto_copy", v).apply()
 
+    var autoUpdateCheck: Boolean
+        get() = sp.getBoolean("auto_update", true)
+        set(v) = sp.edit().putBoolean("auto_update", v).apply()
+    var lastUpdateCheck: Long
+        get() = sp.getLong("update_checked", 0L)
+        set(v) = sp.edit().putLong("update_checked", v).apply()
+    var cachedUpdate: AppUpdate?
+        get() = sp.getString("update", null)?.let {
+            runCatching { JSONObject(it).run { AppUpdate(getString("tag"), getString("url"), optLong("size"), optString("notes")) } }.getOrNull()
+        }?.takeIf { Updater.isNewer(it.tag, BuildConfig.VERSION_NAME) }
+        set(v) = sp.edit().putString(
+            "update",
+            v?.let { JSONObject().put("tag", it.tag).put("url", it.apkUrl).put("size", it.apkSize).put("notes", it.notes).toString() },
+        ).apply()
+
+    var notifiedUpdate: String
+        get() = sp.getString("update_notified", "") ?: ""
+        set(v) = sp.edit().putString("update_notified", v).apply()
+
     val configured get() = server.isNotBlank() && key.isNotBlank()
 
     fun clear() = sp.edit().remove("server").remove("key").putBoolean("bg_sync", false).apply()

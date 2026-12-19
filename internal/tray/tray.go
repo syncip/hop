@@ -17,6 +17,7 @@ import (
 	"fyne.io/systray"
 
 	"github.com/syncip/wurmloch/internal/client"
+	"github.com/syncip/wurmloch/internal/update"
 	"github.com/syncip/wurmloch/internal/version"
 )
 
@@ -67,11 +68,24 @@ type app struct {
 	mAutostrt *systray.MenuItem
 	mSettings *systray.MenuItem
 	mQuit     *systray.MenuItem
+
+	mUpdate      *systray.MenuItem
+	mUpdateAuto  *systray.MenuItem
+	mUpdateCheck *systray.MenuItem
+	pending      *update.Release
+	notified     string
+	checkNow     chan bool // true = manual check (report "up to date")
 }
 
-// Run starts the tray app and blocks until it quits.
-func Run(cfg *client.Config) {
+// Run starts the tray app and blocks until it quits. afterUpdate waits for the
+// previous instance (which just installed an update) to release the lock.
+func Run(cfg *client.Config, afterUpdate bool) {
+	update.Cleanup()
 	ln, err := net.Listen("tcp", lockAddr)
+	for i := 0; err != nil && afterUpdate && i < 40; i++ {
+		time.Sleep(250 * time.Millisecond)
+		ln, err = net.Listen("tcp", lockAddr)
+	}
 	if err != nil {
 		// Another instance runs: ask it to show the web UI and leave.
 		if c, err := net.DialTimeout("tcp", lockAddr, time.Second); err == nil {
@@ -80,7 +94,7 @@ func Run(cfg *client.Config) {
 		}
 		return
 	}
-	a := &app{cfg: cfg}
+	a := &app{cfg: cfg, checkNow: make(chan bool, 1)}
 	a.settings = &client.SettingsUI{Cfg: cfg, OnSaved: a.restart}
 	go a.acceptSignals(ln)
 	systray.Run(a.onReady, a.onExit)
@@ -108,6 +122,8 @@ func (a *app) onReady() {
 
 	a.mStatus = systray.AddMenuItem("Wurmloch – verbinde …", "")
 	a.mStatus.Disable()
+	a.mUpdate = systray.AddMenuItem("Update installieren", "Neue Version herunterladen, installieren und neu starten")
+	a.mUpdate.Hide()
 	systray.AddSeparator()
 	a.mOpen = systray.AddMenuItem("Wurmloch öffnen", "Alle Inhalte und Geräte im Browser-Fenster anzeigen")
 	a.mSendClip = systray.AddMenuItem("Zwischenablage jetzt senden", "")
@@ -125,7 +141,8 @@ func (a *app) onReady() {
 	a.mSettings = systray.AddMenuItem("Einstellungen …", "")
 	systray.AddSeparator()
 	about := systray.AddMenuItem("Wurmloch "+version.Version+portableNote(), "")
-	about.Disable()
+	a.mUpdateCheck = about.AddSubMenuItem("Jetzt nach Updates suchen", "")
+	a.mUpdateAuto = about.AddSubMenuItemCheckbox("Automatisch nach Updates suchen", "", !a.cfg.NoUpdateCheck)
 	a.mQuit = systray.AddMenuItem("Beenden", "")
 
 	for i := range a.mSlots {
@@ -136,6 +153,7 @@ func (a *app) onReady() {
 		}(i)
 	}
 	go a.loop()
+	go a.updateLoop()
 
 	if a.cfg.Configured() {
 		a.start()
@@ -185,6 +203,17 @@ func (a *app) loop() {
 			setChecked(a.mAutostrt, client.AutostartEnabled())
 		case <-a.mSettings.ClickedCh:
 			a.openSettings()
+		case <-a.mUpdate.ClickedCh:
+			go a.installUpdate()
+		case <-a.mUpdateCheck.ClickedCh:
+			select {
+			case a.checkNow <- true:
+			default:
+			}
+		case <-a.mUpdateAuto.ClickedCh:
+			a.cfg.NoUpdateCheck = !a.cfg.NoUpdateCheck
+			setChecked(a.mUpdateAuto, !a.cfg.NoUpdateCheck)
+			_ = a.cfg.Save()
 		case <-a.mQuit.ClickedCh:
 			systray.Quit()
 			return
@@ -389,4 +418,86 @@ func pickFiles() ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// ---------------- updates ----------------
+
+func (a *app) updateLoop() {
+	timer := time.NewTimer(15 * time.Second)
+	for {
+		manual := false
+		select {
+		case <-timer.C:
+			timer.Reset(12 * time.Hour)
+			if a.cfg.NoUpdateCheck {
+				continue
+			}
+		case manual = <-a.checkNow:
+		}
+		a.checkUpdate(manual)
+	}
+}
+
+func (a *app) checkUpdate(manual bool) {
+	if update.IsDevBuild() {
+		if manual {
+			client.Notify("Wurmloch", "Entwicklerversion – keine automatischen Updates.")
+		}
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rel, err := update.Check(ctx)
+	if err != nil {
+		if manual {
+			client.Notify("Wurmloch", err.Error())
+		}
+		return
+	}
+	if rel == nil {
+		if manual {
+			client.Notify("Wurmloch ist aktuell", "Version "+version.Version)
+		}
+		return
+	}
+	a.mu.Lock()
+	a.pending = rel
+	a.mu.Unlock()
+	a.mUpdate.SetTitle("⬆ Update auf " + rel.Tag + " installieren")
+	a.mUpdate.Enable()
+	a.mUpdate.Show()
+	if manual || a.notified != rel.Tag {
+		a.notified = rel.Tag
+		client.Notify("Wurmloch "+rel.Tag+" ist verfügbar", "Im Tray-Menü auf „Update installieren“ klicken.")
+	}
+}
+
+func (a *app) installUpdate() {
+	a.mu.Lock()
+	rel := a.pending
+	a.mu.Unlock()
+	if rel == nil {
+		return
+	}
+	a.mUpdate.Disable()
+	a.mUpdate.SetTitle("Update wird geladen …")
+	last := time.Time{}
+	res, err := update.Install(context.Background(), rel, func(got, total int64) {
+		if total > 0 && time.Since(last) > 300*time.Millisecond {
+			last = time.Now()
+			a.mUpdate.SetTitle(fmt.Sprintf("Update wird geladen … %d %%", got*100/total))
+		}
+	})
+	if err != nil {
+		client.Notify("Update fehlgeschlagen", err.Error())
+		a.mUpdate.SetTitle("⬆ Update auf " + rel.Tag + " installieren")
+		a.mUpdate.Enable()
+		return
+	}
+	if res == update.Restart {
+		if err := update.Relaunch("tray", "--after-update"); err != nil {
+			client.Notify("Wurmloch", "Update installiert – bitte Wurmloch neu starten.")
+		}
+	}
+	systray.Quit()
 }

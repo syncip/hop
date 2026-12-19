@@ -122,6 +122,7 @@ wurmloch rm 2  |  wurmloch rm --all      löschen
 wurmloch devices                         verbundene Geräte
 wurmloch watch                           Zwischenablage ohne Tray synchronisieren
 wurmloch setup  |  wurmloch pair LINK    einrichten
+wurmloch update                          auf neue Version aktualisieren
 ```
 
 Unter Windows heißt das Kommandozeilen-Programm `wurmloch-cli`.
@@ -135,6 +136,14 @@ Unter Windows heißt das Kommandozeilen-Programm `wurmloch-cli`.
 > Android erlaubt Apps seit Version 10 nicht, die Zwischenablage im Hintergrund **mitzulesen**. Deshalb sendet das Handy nicht automatisch, sondern per Kachel, Benachrichtigung, Teilen oder Knopf in der App. **Empfangen** klappt automatisch.
 
 ---
+
+## Updates
+
+Alle Clients prüfen automatisch (beim Start und alle 12 Stunden) auf neue Versionen in den GitHub Releases und bieten das Update an:
+
+- **Windows / Linux:** Benachrichtigung und Menüpunkt *„Update installieren“* im Tray. Der Download wird per SHA-256 geprüft, danach startet Wurmloch neu. Die installierte Windows-Version aktualisiert sich über den Installer, die portable Version und Linux tauschen die Programmdatei aus. Auf der Kommandozeile: `wurmloch update` (bzw. `wurmloch-cli update`), nur prüfen mit `--check`. Abschalten im Tray unter *Wurmloch vX → Automatisch nach Updates suchen*.
+- **Android:** Dialog *„Update auf vX“* beim Öffnen der App (bzw. Benachrichtigung bei aktivem Hintergrund-Sync); die App lädt die APK und startet die Installation. Beim ersten Mal fragt Android nach der Erlaubnis „Installation aus dieser Quelle zulassen“.
+- **Server:** Install-Skript erneut ausführen bzw. `docker compose pull && docker compose up -d`.
 
 ## Nutzerverwaltung
 

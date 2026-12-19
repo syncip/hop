@@ -52,4 +52,3 @@ X-GNOME-Autostart-enabled=true
 `, exe)
 	return os.WriteFile(p, []byte(content), 0o644)
 }
-
