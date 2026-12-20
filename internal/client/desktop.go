@@ -56,7 +56,12 @@ func OpenAppWindow(u string, appW, appH int) error {
 		// A separate profile keeps the window small and independent of the normal browser
 		// (otherwise --window-size is ignored when the browser is already running).
 		if dir, err := os.UserCacheDir(); err == nil {
-			args = append(args, "--user-data-dir="+filepath.Join(dir, "hop", "window"))
+			// big windows get their own profile, so the browser cannot reuse the size of a small one
+			profile := "window"
+			if appW > 600 {
+				profile = "menu"
+			}
+			args = append(args, "--user-data-dir="+filepath.Join(dir, "hop", profile))
 		}
 		// small windows sit in the lower right corner, big ones where the browser puts them
 		if x, y, ok := cornerPosition(appW, appH); ok && appW <= 600 {
@@ -83,6 +88,29 @@ func OpenClientWindow(c *Config, dock bool) error {
 		w, h = dockW, dockH
 	}
 	return OpenAppWindow(c.Server+"/#"+q.Encode(), w, h)
+}
+
+// ClientURL is the address of the hop web UI for this client (with the key and the
+// device id in the hash, so the page counts as this device). extra adds hash values.
+func ClientURL(c *Config, extra url.Values) string {
+	q := url.Values{}
+	q.Set("key", c.Key)
+	q.Set("device", c.DeviceID)
+	q.Set("name", c.DeviceName)
+	q.Set("platform", runtime.GOOS)
+	for k, v := range extra {
+		q[k] = v
+	}
+	return c.Server + "/#" + q.Encode()
+}
+
+// OpenMenuWindow opens the big hop window (all features), optionally on a tab.
+func OpenMenuWindow(c *Config, tab string) error {
+	x := url.Values{"dock": {"0"}}
+	if tab != "" {
+		x.Set("tab", tab)
+	}
+	return OpenAppWindow(ClientURL(c, x), fullW, fullH)
 }
 
 // RevealFile shows a file in the file manager.

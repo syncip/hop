@@ -261,3 +261,75 @@ body.dock .composer:has(#uploads:not(:empty)) > :not(#uploads) { display: none; 
   body:not(.dock) .item-audio { max-width: 460px; }
 }
 body.drag::after { content: "Dateien loslassen zum Senden"; position: fixed; inset: 8px; border: 2px dashed var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--accent-soft) 85%, transparent); display: grid; place-items: center; font-weight: 600; color: var(--accent); z-index: 40; pointer-events: none; }
+
+/* ---------- v0.4.2: small window / Windows flyout – card list like the clipboard history (Win+V) ---------- */
+.ib { align-items: center; }
+body.dock {
+  --panel: #f3f3f3; --cardbg: #fbfbfb; --cardhover: #f6f6f6; --cardline: rgb(0 0 0 / .07); --sub: #5f5f5f;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-size: 14px;
+  background: var(--panel);
+}
+@media (prefers-color-scheme: dark) {
+  body.dock { --panel: #202020; --cardbg: rgb(255 255 255 / .055); --cardhover: rgb(255 255 255 / .085); --cardline: rgb(255 255 255 / .07); --sub: #a8a8a8; }
+}
+
+body.dock .topbar { position: sticky; top: 0; background: var(--panel); border: none; padding: 10px 10px 4px 14px; }
+body.dock .brand { font-size: 14px; font-weight: 600; }
+body.dock .brand .logo { width: 18px; height: 18px; }
+body.dock .live, body.dock .live.on { color: var(--sub); }
+body.dock .ib { width: 30px; height: 30px; border-radius: 6px; color: var(--fg); }
+body.dock .ib:hover { background: var(--cardhover); color: var(--fg); }
+body.dock .ib .ic { width: 16px; height: 16px; }
+body.dock main { padding: 0 10px 10px; }
+body.dock #tab-items { display: block; }
+body.dock .filter { display: flex; position: sticky; top: 48px; z-index: 4; background: var(--panel); padding: 4px 0 8px; margin: 0; }
+body.dock .filter #kind { display: none; }
+body.dock #search { border-radius: 6px; border: 1px solid var(--cardline); border-bottom-color: color-mix(in srgb, var(--fg) 25%, transparent); background: var(--cardbg); padding: 6px 10px 6px 32px; font-size: 13.5px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M21 21l-4.3-4.3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-size: 15px; background-position: 10px center; }
+body.dock #search:focus { outline: none; border-bottom: 2px solid var(--accent); }
+body.dock .items { gap: 6px; }
+body.dock .empty { padding: 30px 10px; font-size: 13px; color: var(--sub); }
+
+.card { position: relative; list-style: none; background: var(--cardbg); border: 1px solid var(--cardline); border-radius: 7px; padding: 10px 40px 9px 12px; cursor: pointer; outline: none; transition: background .1s; }
+.card:hover, .card:focus-visible { background: var(--cardhover); }
+.card:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.card.editing { cursor: default; padding-right: 12px; }
+.card.new { animation: cardin .35s ease; }
+@keyframes cardin { from { opacity: 0; transform: translateY(-4px); } }
+.card-text { white-space: pre-wrap; word-break: break-word; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.card-text a.tlink { color: var(--accent); }
+.card-meta { color: var(--sub); font-size: 11.5px; margin-top: 5px; }
+.card-name { font-weight: 500; word-break: break-all; }
+.card-img { display: block; max-width: 100%; max-height: 150px; border-radius: 4px; }
+.card-video { display: block; max-width: 100%; height: 130px; border-radius: 4px; background: #000; }
+.card-audio { display: block; width: 100%; height: 30px; margin-top: 6px; }
+.card-file { display: flex; gap: 10px; align-items: center; }
+.card-file .card-meta { margin-top: 1px; }
+.card-ext { width: 34px; height: 34px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-size: 9.5px; font-weight: 700; flex: none; }
+.card-file-text { min-width: 0; }
+.card .lp { margin-top: 7px; background: transparent; border-color: var(--cardline); max-width: none; }
+.card .lp-thumb { width: 72px; height: 40px; }
+.card .lp-title { font-size: 12.5px; -webkit-line-clamp: 1; }
+.card .lp-site { font-size: 11.5px; }
+.card-more { position: absolute; top: 6px; right: 6px; opacity: 0; }
+.card:hover .card-more, .card:focus-within .card-more, .card-more:focus { opacity: 1; }
+.card .edit-area { font-size: 14px; background: var(--card); }
+.card-edit { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+.card .item-secret .dots { color: var(--sub); }
+
+.card-menu { position: fixed; z-index: 50; min-width: 200px; padding: 4px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / .18); display: grid; }
+.menu-entry { border: none; background: none; border-radius: 5px; padding: 7px 10px; gap: 10px; font-size: 13.5px; justify-content: flex-start; color: var(--fg); }
+.menu-entry:hover { background: var(--accent-soft); border: none; }
+.menu-entry .ic { width: 16px; height: 16px; color: var(--muted); }
+.menu-entry.danger, .menu-entry.danger .ic { color: var(--danger); }
+/* the list scrolls under a fixed header (logo, online count, search) */
+body.dock #app:not([hidden]) { display: flex; flex-direction: column; height: 100vh; }
+body.dock .topbar { position: static; flex: none; }
+body.dock main { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 4px 10px 10px; }
+body.dock .filter { top: 0; padding: 2px 0 10px; }
+body.dock main::-webkit-scrollbar { width: 6px; }
+body.dock main::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 22%, transparent); border-radius: 3px; }
+body.dock main::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 40%, transparent); }
+body.dock main::-webkit-scrollbar-track { background: transparent; }
+body.dock .card-audio { max-width: 100%; }

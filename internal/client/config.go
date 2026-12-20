@@ -32,6 +32,7 @@ type Config struct {
 	// Global shortcuts (Windows): "" = default, "aus" = off.
 	HotkeySend    string `json:"hotkey_send,omitempty"`
 	HotkeyReceive string `json:"hotkey_receive,omitempty"`
+	HotkeyHistory string `json:"hotkey_history,omitempty"`
 
 	path string
 }
@@ -231,6 +232,7 @@ func PairLink(server, key string) string {
 const (
 	DefaultHotkeySend    = "Strg+Alt+C"
 	DefaultHotkeyReceive = "Strg+Alt+V"
+	DefaultHotkeyHistory = "Win+Alt+V"
 	HotkeyOff            = "aus"
 )
 
@@ -239,6 +241,9 @@ func (c *Config) SendHotkey() string { return hotkeyOr(c.HotkeySend, DefaultHotk
 
 // ReceiveHotkey returns the shortcut that puts the newest hop text into the clipboard ("" = off).
 func (c *Config) ReceiveHotkey() string { return hotkeyOr(c.HotkeyReceive, DefaultHotkeyReceive) }
+
+// HistoryHotkey opens the hop list (like Win+V); choosing an entry pastes it ("" = off).
+func (c *Config) HistoryHotkey() string { return hotkeyOr(c.HotkeyHistory, DefaultHotkeyHistory) }
 
 func hotkeyOr(v, def string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {

@@ -337,6 +337,9 @@ const ICONS = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   dock: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+  file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
   external: '<path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
 };
 
@@ -382,7 +385,7 @@ function matches(it) {
 const nodes = new Map();
 
 function itemSig(it) {
-  return JSON.stringify(it) + "|" + state.mask + state.revealed.has(it.id) + (state.editing?.id === it.id) + (previews.has(firstLink(it)) ? "p" : "");
+  return JSON.stringify(it) + "|" + state.dock + state.mask + state.revealed.has(it.id) + (state.editing?.id === it.id) + (previews.has(firstLink(it)) ? "p" : "");
 }
 
 function renderItems() {
@@ -402,7 +405,7 @@ function renderItems() {
     const sig = itemSig(it);
     let n = nodes.get(it.id);
     if (!n || n.sig !== sig) {
-      const node = renderItem(it);
+      const node = state.dock ? renderCard(it) : renderItem(it);
       if (n) n.node.replaceWith(node);
       n = { sig, node };
       nodes.set(it.id, n);
@@ -579,6 +582,140 @@ function renderItem(it) {
     thumb, el("div", { class: "item-body" }, body, el("div", { class: "item-foot" }, meta, actions)));
   state.newIds.delete(it.id);
   return li;
+}
+
+// ---------- card list (small window / Windows flyout, like the clipboard history Win+V) ----------
+
+// In the Windows flyout the page talks to the hop tray app (WebView2).
+const native = window.chrome?.webview && (sessionStorage.getItem("hop.flyout") === "1" || /[#&]flyout=1/.test(location.hash)) ? window.chrome.webview : null;
+function nativeSend(msg) { native?.postMessage(JSON.stringify(msg)); }
+
+// Choosing an entry: in the flyout it is pasted into the program you came from (like
+// Win+V); elsewhere it is copied (text, images) or downloaded.
+async function pick(it) {
+  const media = mediaKind(it);
+  if (it.kind === "text") {
+    if (native) return nativeSend({ cmd: "pick", id: it.id });
+    return copyText(it.text);
+  }
+  if (media === "image" && window.ClipboardItem) {
+    await copyImage(it);
+    if (native) nativeSend({ cmd: "pasted" });
+    return;
+  }
+  if (native) return nativeSend({ cmd: "download", id: it.id });
+  const a = el("a", { href: it.download_url, download: it.file_name });
+  document.body.append(a); a.click(); a.remove();
+}
+
+function renderCard(it) {
+  const isText = it.kind === "text";
+  const media = mediaKind(it);
+  const editing = state.editing?.id === it.id;
+  const secret = isText && state.mask && !state.revealed.has(it.id) && looksLikeSecret(it.text);
+  let body;
+  if (editing) {
+    const ta = el("textarea", { class: "edit-area", rows: Math.min(8, Math.max(3, it.text.split("\n").length + 1)) }, state.editing.draft);
+    ta.addEventListener("input", () => (state.editing.draft = ta.value));
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveEdit(it); }
+      if (e.key === "Escape") { e.stopPropagation(); cancelEdit(); }
+    });
+    setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
+    body = el("div", {}, ta, el("div", { class: "card-edit" },
+      el("button", { class: "small", onclick: cancelEdit }, "Abbrechen"),
+      el("button", { class: "small primary", onclick: () => saveEdit(it) }, "Speichern")));
+  } else if (secret) {
+    body = el("div", { class: "item-secret" }, el("span", { class: "dots" }, "••••••••••"),
+      el("button", { class: "linkish small", title: "Mögliches Passwort", onclick: (e) => { e.stopPropagation(); state.revealed.add(it.id); renderItems(); } }, "anzeigen"));
+  } else if (isText) {
+    const url = firstLink(it);
+    body = el("div", {}, el("div", { class: "card-text" }, linkified(it.text)), url && previewCard(url));
+  } else if (media === "image") {
+    body = el("img", { class: "card-img", src: it.download_url + "?inline=1", alt: it.file_name, loading: "lazy" });
+  } else if (media === "video") {
+    body = el("div", {}, el("video", { class: "card-video", src: it.download_url + "?inline=1", controls: true, preload: "metadata", playsinline: true }), el("div", { class: "card-name" }, it.file_name));
+  } else if (media === "audio") {
+    body = el("div", {}, el("div", { class: "card-name" }, it.file_name), el("audio", { class: "card-audio", src: it.download_url + "?inline=1", controls: true, preload: "none" }));
+  } else {
+    const ext = (it.file_name.split(".").pop() || "").slice(0, 4).toUpperCase();
+    body = el("div", { class: "card-file" }, el("span", { class: "card-ext" }, ext || icon("file")),
+      el("div", { class: "card-file-text" }, el("div", { class: "card-name" }, it.file_name), el("div", { class: "card-meta" }, fmtBytes(it.size))));
+  }
+  const from = it.device_id === state.deviceId ? "" : it.device_name;
+  const meta = el("div", { class: "card-meta" },
+    el("span", { "data-ago": it.created }, fmtAgo(it.created)),
+    from && el("span", {}, " · " + from),
+    it.share_url && el("span", { class: "card-tag", title: "Öffentlich geteilt" }, " · öffentlich"));
+  const more = el("button", { class: "ib card-more", title: "Weitere Aktionen", "aria-label": "Weitere Aktionen",
+    onclick: (e) => { e.stopPropagation(); openCardMenu(it, more); } }, icon("more"));
+  const li = el("li", { class: "card" + (editing ? " editing" : "") + (state.newIds.has(it.id) ? " new" : ""), tabindex: editing ? -1 : 0,
+    title: editing ? "" : isText ? "Klicken zum Einfügen" : media === "image" ? "Klicken zum Kopieren" : "Klicken zum Öffnen/Herunterladen" },
+    body, meta, !editing && more);
+  li.addEventListener("click", (e) => {
+    if (editing || e.target.closest("a, button, video, audio, textarea, .item-secret")) return;
+    if (getSelection().toString()) return;
+    pick(it);
+  });
+  li.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === li) pick(it); });
+  state.newIds.delete(it.id);
+  return li;
+}
+
+function closeCardMenu() { $("card-menu")?.remove(); }
+
+function openCardMenu(it, anchor) {
+  const open = $("card-menu")?.dataset.id === it.id;
+  closeCardMenu();
+  if (open) return;
+  const media = mediaKind(it);
+  const isText = it.kind === "text";
+  const entry = (ic, label, fn, cls = "") => el("button", { class: "menu-entry " + cls, onclick: (e) => { e.stopPropagation(); closeCardMenu(); fn(); } }, icon(ic), label);
+  const m = el("div", { id: "card-menu", class: "card-menu", "data-id": it.id, role: "menu" });
+  if (isText) m.append(entry("copy", "Nur kopieren", () => native ? (nativeSend({ cmd: "copy", id: it.id }), toast("In die Zwischenablage kopiert")) : copyText(it.text)));
+  if (media === "image" && window.ClipboardItem) m.append(entry("copy", "Bild kopieren", () => copyImage(it)));
+  if (media === "image") m.append(entry("expand", "Groß anzeigen", () => openLightbox(it)));
+  if (!isText) m.append(entry("download", "Herunterladen", () => native ? nativeSend({ cmd: "download", id: it.id }) : pick(it)));
+  if (it.share_url) {
+    m.append(entry("link", "Öffentlichen Link kopieren", () => copyText(shareURL(it), "Öffentlicher Link kopiert")));
+    m.append(entry("unlink", "Link deaktivieren", () => unshare(it)));
+  } else {
+    m.append(entry("share", "Öffentlich teilen", () => share(it)));
+  }
+  m.append(entry("edit", isText ? "Bearbeiten" : "Umbenennen", () => startEdit(it)));
+  m.append(entry("trash", "Löschen", () => deleteItem(it.id), "danger"));
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect();
+  const h = m.offsetHeight, w = m.offsetWidth;
+  m.style.left = Math.max(6, Math.min(r.right - w, innerWidth - w - 6)) + "px";
+  m.style.top = (r.bottom + h + 6 > innerHeight ? Math.max(6, r.top - h - 4) : r.bottom + 4) + "px";
+}
+document.addEventListener("click", (e) => { if (!e.target.closest("#card-menu")) closeCardMenu(); });
+window.addEventListener("blur", closeCardMenu);
+
+// The flyout calls these when it opens or closes.
+window.hopShown = () => {
+  closeCardMenu();
+  const s = $("search");
+  if (s.value) { s.value = ""; s.dispatchEvent(new Event("input")); }
+  document.querySelector("main").scrollTop = 0;
+  s.focus();
+};
+window.hopHidden = () => { closeCardMenu(); closeLightbox(); document.querySelectorAll("video, audio").forEach((m) => m.pause()); };
+
+if (native) {
+  // links and downloads open in the normal browser / via hop, not inside the flyout
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[href]");
+    if (!a) return;
+    if (a.hasAttribute("download")) return; // handled by pick / menu
+    if (a.target === "_blank" || /^https?:/.test(a.getAttribute("href"))) { e.preventDefault(); nativeSend({ cmd: "open", url: a.href }); }
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if ($("card-menu")) { closeCardMenu(); return; }
+    if (!state.editing && !$("lightbox")) nativeSend({ cmd: "close" });
+  }, true);
 }
 
 function startEdit(it) {
@@ -858,7 +995,7 @@ function openFull(tab) {
   if (tab) document.querySelector(`.tabs button[data-tab="${tab}"]`)?.click();
 }
 
-$("dock-toggle").addEventListener("click", () => openFull());
+$("dock-toggle").addEventListener("click", () => native ? nativeSend({ cmd: "menu" }) : openFull());
 $("dock-file").addEventListener("change", (e) => { for (const f of e.target.files) uploadFile(f); e.target.value = ""; });
 
 document.addEventListener("paste", (e) => {
@@ -911,7 +1048,7 @@ function renderLive() {
 }
 
 $("live").addEventListener("click", () => {
-  if (state.dock) return openFull("devices");
+  if (state.dock) return native ? nativeSend({ cmd: "menu", tab: "devices" }) : openFull("devices");
   document.querySelector('.tabs button[data-tab="devices"]').click();
 });
 
@@ -1025,6 +1162,8 @@ async function deleteUser(u) {
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.has("dock")) sessionStorage.setItem("hop.view", h.get("dock") === "1" ? "dock" : "full");
   if (h.get("view") === "full") sessionStorage.setItem("hop.view", "full");
+  if (h.get("flyout") === "1") sessionStorage.setItem("hop.flyout", "1");
+  document.body.classList.toggle("flyout", sessionStorage.getItem("hop.flyout") === "1");
   state.dock = sessionStorage.getItem("hop.view") === "dock";
   localStorage.removeItem("wl.dock");
   applyDock();

@@ -27,7 +27,7 @@ Selbst gehostet auf deinem eigenen Server, ohne Nutzerkonten – ein Schlüssel 
 | Plattform | Was du bekommst |
 |---|---|
 | **Server** (Ubuntu/Debian) | Ein einziges Programm + Weboberfläche, systemd-Dienst oder Docker, optional automatisches HTTPS (Caddy) |
-| **Windows** | Tray-App mit Auto-Sync, minimalem Mini-Fenster plus großem Menü-Fenster, eigenem Popup, Tastenkürzeln, „Senden an → hop“, Kommandozeile – als Installer **oder portabel** |
+| **Windows** | Tray-App mit Auto-Sync, Verlauf wie Win+V plus großem Menü-Fenster, eigenem Popup, Tastenkürzeln, „Senden an → hop“, Kommandozeile – als Installer **oder portabel** |
 | **Linux** (Debian/Ubuntu) | Tray-App (X11/Wayland), Kommandozeile, Hintergrund-Dienst für Headless-Systeme |
 | **Android** | App mit Teilen-Ziel, Schnelleinstellungs-Kachel, QR-Kopplung, Player, optionaler Hintergrund-Sync |
 | **Browser** | Vollständige Weboberfläche (Drag & Drop, Strg+V für Dateien/Bilder, Nutzerverwaltung) |
@@ -116,7 +116,7 @@ Jeder Inhalt hat eine Symbolleiste: **Kopieren** (bzw. Herunterladen), **Teilen*
 ### Windows / Linux (Tray)
 Das hop-Symbol im Infobereich zeigt den Verbindungsstatus. Kopierter Text wird automatisch geteilt, empfangener Text landet automatisch in der Zwischenablage.
 
-- **Linksklick** auf das Symbol öffnet das **Mini-Fenster** (430 × 470, unten rechts über der Taskleiste): eine schlichte Liste der Inhalte und die Zahl der Geräte online. Klick auf einen Text kopiert ihn, die Symbole (Kopieren, Teilen, Bearbeiten, Löschen) erscheinen beim Darüberfahren. Dateien ins Fenster ziehen, mit Strg+V einfügen oder über **+** wählen. **☰** öffnet das große Menü-Fenster mit Senden, Suche, Geräten, Verbinden und Einstellungen.
+- **Linksklick** auf das Symbol (oder **Win+Alt+V**) öffnet die **hop-Liste** – unter Windows als schlankes Panel unten rechts, aufgebaut wie der Windows-Zwischenablageverlauf (Win+V): Karten mit Text, Bildern, Videos und Link-Vorschau, oben die Suche und die Zahl der Geräte online. **Klick auf eine Karte fügt sie in das Programm ein, aus dem du gekommen bist** (per Tastenkürzel geöffnet) bzw. kopiert sie. **⋯** an jeder Karte: nur kopieren, teilen, bearbeiten, löschen. Ein Klick daneben oder Esc schließt die Liste. Dateien hineinziehen, mit Strg+V einfügen oder über **+** wählen. **☰** öffnet das große Menü-Fenster mit Senden, Suche, Geräten, Verbinden und Einstellungen. (Unter Linux erscheint die Liste als kleines App-Fenster.)
 - **Rechtsklick** öffnet das Menü: Mini-Fenster oder großes Menü öffnen, Zwischenablage/Dateien senden, die letzten 10 Inhalte kopieren bzw. herunterladen, Auto-Sync, Popup und Autostart umschalten.
 - **Popup:** Wird etwas in die Zwischenablage übernommen, erscheint unter Windows ein kleines, lautloses hop-Popup unten rechts (eigenes Fenster, keine PowerShell, stiehlt keinen Fokus). Ein Klick öffnet das Mini-Fenster. Abschaltbar im Tray-Menü oder in den Einstellungen. Linux nutzt die Desktop-Benachrichtigungen.
 
@@ -161,6 +161,7 @@ Unter Windows funktioniert `hop` im Terminal direkt als Kommandozeile (über `ho
 - **Senden per Strg+C oder per Tastenkürzel (Windows):** In den Einstellungen wählst du, ob jeder kopierte Text automatisch an hop geht oder nur auf Kommando. Globale Tastenkürzel (frei wählbar, Standard):
   - **Strg+Alt+C** – kopiert die aktuelle Markierung und sendet sie.
   - **Strg+Alt+V** – holt den neuesten Text in die Zwischenablage (danach normal mit Strg+V einfügen).
+  - **Win+Alt+V** – öffnet die hop-Liste; ein Klick auf einen Eintrag fügt ihn direkt ein.
   Zum Ändern ins Feld klicken und die Kombination drücken; ist sie schon von einem anderen Programm belegt, sagt hop das beim Speichern. Unter Linux die Befehle `hop copy` bzw. `hop get --clip` in den Tastatur-Einstellungen des Desktops auf ein Kürzel legen.
 - **Einstellungen → Automatisch löschen:** Standard-Lebensdauer für neue Inhalte (Minuten, Stunden, Tage oder *nie*). Gilt für alle deine Geräte. Beim Senden lässt sich die Dauer einzeln wählen, bei vorhandenen Inhalten per Klick auf *„noch … Std.“*.
 - **Teilen:** erzeugt einen öffentlichen Link `https://dein-server/s/…` mit einer schlichten Seite für Personen ohne hop (Bilder, Videos und Musik mit Vorschau bzw. Player). *Link deaktivieren* macht ihn sofort ungültig.

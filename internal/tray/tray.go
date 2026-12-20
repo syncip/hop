@@ -5,9 +5,9 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
-	"github.com/syncip/hop/internal/popup"
 	"log"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"runtime"
@@ -18,7 +18,9 @@ import (
 	"fyne.io/systray"
 
 	"github.com/syncip/hop/internal/client"
+	"github.com/syncip/hop/internal/flyout"
 	"github.com/syncip/hop/internal/hotkey"
+	"github.com/syncip/hop/internal/popup"
 	"github.com/syncip/hop/internal/update"
 	"github.com/syncip/hop/internal/version"
 )
@@ -144,6 +146,7 @@ func (a *app) onReady() {
 	// left click on the tray icon opens the compact window, right click the menu
 	systray.SetOnTapped(func() { a.openUI(true) })
 	popup.OnClick(func() { a.openUI(true) }) // clicking the clipboard popup opens hop
+	flyout.OnMessage(a.onFlyout)
 	a.mSendClip = systray.AddMenuItem("Zwischenablage jetzt senden", "")
 	a.mRecvClip = systray.AddMenuItem("Neuesten Text in die Zwischenablage", "Den zuletzt an hop gesendeten Text hier einfügbar machen")
 	a.mSendFile = systray.AddMenuItem("Datei senden …", "")
@@ -314,6 +317,22 @@ func (a *app) start() {
 		a.mStatus.SetTitle("Schlüssel ungültig – bitte Einstellungen prüfen")
 	}
 	go ag.Run(ctx)
+	if a.useFlyout() {
+		u := a.flyoutURL()
+		go func() {
+			if err := flyout.Preload(u); err != nil {
+				log.Printf("Flyout: %v", err)
+			}
+		}()
+	}
+}
+
+func (a *app) useFlyout() bool {
+	return runtime.GOOS == "windows" && a.cfg.Configured() && flyout.Available()
+}
+
+func (a *app) flyoutURL() string {
+	return client.ClientURL(a.cfg, url.Values{"dock": {"1"}, "flyout": {"1"}})
 }
 
 func (a *app) popupText(it client.Item) string {
@@ -370,7 +389,7 @@ func (a *app) applyHotkeys() {
 		return
 	}
 	var binds []hotkey.Binding
-	sendLabel, recvLabel := "Zwischenablage jetzt senden", "Neuesten Text in die Zwischenablage"
+	sendLabel, recvLabel, histLabel := "Zwischenablage jetzt senden", "Neuesten Text in die Zwischenablage", "hop öffnen"
 	add := func(spec string, fn func(), label *string) {
 		if spec == "" {
 			return
@@ -385,12 +404,14 @@ func (a *app) applyHotkeys() {
 	}
 	add(a.cfg.SendHotkey(), a.hotkeySend, &sendLabel)
 	add(a.cfg.ReceiveHotkey(), a.hotkeyReceive, &recvLabel)
+	add(a.cfg.HistoryHotkey(), func() { a.openUI(true) }, &histLabel)
 	for combo, err := range a.hotkeys.Start(binds) {
 		log.Printf("Tastenkürzel %s: %v", combo, err)
 		client.Notify("hop: Tastenkürzel belegt", err.Error()+" – in den Einstellungen eine andere Kombination wählen.")
 	}
 	a.mSendClip.SetTitle(sendLabel)
 	a.mRecvClip.SetTitle(recvLabel)
+	a.mOpen.SetTitle(histLabel)
 }
 
 // hotkeySend copies the current selection (Strg+C in the active program) and sends it.
@@ -533,14 +554,107 @@ func (a *app) sendFiles() {
 	}
 }
 
+// openUI opens the small hop list (dock) or the big window with all features.
+// On Windows the list is a frameless flyout like Win+V; elsewhere a small app window.
 func (a *app) openUI(dock bool) {
 	if !a.cfg.Configured() {
 		a.openSettings()
 		return
 	}
-	if err := client.OpenClientWindow(a.cfg, dock); err != nil {
+	if !dock {
+		if err := client.OpenMenuWindow(a.cfg, ""); err != nil {
+			log.Print(err)
+		}
+		return
+	}
+	if a.useFlyout() {
+		if err := flyout.Toggle(a.flyoutURL()); err == nil {
+			return
+		} else {
+			log.Printf("Flyout: %v", err)
+		}
+	}
+	if err := client.OpenClientWindow(a.cfg, true); err != nil {
 		log.Print(err)
 	}
+}
+
+// onFlyout handles clicks in the flyout list.
+func (a *app) onFlyout(m flyout.Msg) {
+	ag := a.currentAgent()
+	switch m.Cmd {
+	case "close":
+		flyout.Hide()
+	case "menu":
+		flyout.Hide()
+		if err := client.OpenMenuWindow(a.cfg, m.Tab); err != nil {
+			log.Print(err)
+		}
+	case "open":
+		if u, err := url.Parse(m.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
+			flyout.Hide()
+			_ = client.OpenURL(u.String())
+		}
+	case "pasted": // the page has put an image into the clipboard itself
+		a.pasteIntoPrevious()
+	case "pick", "copy", "download":
+		if ag == nil {
+			return
+		}
+		it, ok := a.findItem(ag, m.ID)
+		if !ok {
+			return
+		}
+		if it.Kind == "text" && m.Cmd != "download" {
+			if err := ag.CopyToClipboard(it.Text); err != nil {
+				client.Notify("hop", "Kopieren fehlgeschlagen: "+err.Error())
+				return
+			}
+			if m.Cmd == "pick" {
+				a.pasteIntoPrevious()
+			}
+			return
+		}
+		flyout.Hide()
+		go func() {
+			path, err := ag.API.Download(it, a.cfg.Downloads(), nil)
+			if err != nil {
+				client.Notify("Download fehlgeschlagen", err.Error())
+				return
+			}
+			_ = client.RevealFile(path)
+		}()
+	}
+}
+
+// pasteIntoPrevious closes the flyout and pastes into the program that was active
+// before it opened – or just leaves the content in the clipboard.
+func (a *app) pasteIntoPrevious() {
+	target := flyout.PasteTarget()
+	flyout.Hide()
+	if target == 0 {
+		return
+	}
+	time.Sleep(60 * time.Millisecond)
+	if flyout.Activate(target) {
+		time.Sleep(80 * time.Millisecond)
+		hotkey.Paste()
+	}
+}
+
+func (a *app) findItem(ag *client.Agent, id string) (client.Item, bool) {
+	for _, it := range ag.Items() {
+		if it.ID == id {
+			return it, true
+		}
+	}
+	ag.Refresh()
+	for _, it := range ag.Items() {
+		if it.ID == id {
+			return it, true
+		}
+	}
+	return client.Item{}, false
 }
 
 func (a *app) openSettings() {

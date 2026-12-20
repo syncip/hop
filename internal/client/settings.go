@@ -57,7 +57,9 @@ fieldset{border:1px solid #8884;border-radius:10px;display:grid;gap:10px;padding
 <span class="keyrow"><input type="text" class="hk" name="hk_send" value="{{.HKSend}}" placeholder="aus" readonly><button type="button" class="small hkclear">Aus</button></span></label>
 <label>Tastenkürzel „Neuesten Text aus hop holen“
 <span class="keyrow"><input type="text" class="hk" name="hk_recv" value="{{.HKRecv}}" placeholder="aus" readonly><button type="button" class="small hkclear">Aus</button></span></label>
-<p class="hint">Ins Feld klicken und die gewünschte Kombination drücken (mit Strg, Alt oder Win). Belegte Kombinationen werden beim Speichern erkannt. Vorschlag: Strg+Alt+C / Strg+Alt+V.</p>
+<label>Tastenkürzel „hop-Liste öffnen“ <span class="hint">(wie Win+V: Eintrag anklicken fügt ihn ein)</span>
+<span class="keyrow"><input type="text" class="hk" name="hk_hist" value="{{.HKHist}}" placeholder="aus" readonly><button type="button" class="small hkclear">Aus</button></span></label>
+<p class="hint">Ins Feld klicken und die gewünschte Kombination drücken (mit Strg, Alt oder Win). Belegte Kombinationen werden beim Speichern erkannt. Vorschlag: Strg+Alt+C / Strg+Alt+V / Win+Alt+V.</p>
 {{else}}
 <p class="hint">Tastenkürzel: in den Tastatur-Einstellungen des Desktops z. B. <code>hop send</code> (Zwischenablage senden) und <code>hop paste --clip</code> (neuesten Text holen) auf eine Tastenkombination legen.</p>
 {{end}}
@@ -122,7 +124,7 @@ func (s *SettingsUI) URL() (string, error) {
 
 func (s *SettingsUI) handle(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"C": s.Cfg, "Path": s.Cfg.Path(), "Downloads": s.Cfg.Downloads(),
-		"Hotkeys": hotkey.Supported(), "HKSend": orOff(s.Cfg.SendHotkey()), "HKRecv": orOff(s.Cfg.ReceiveHotkey())}
+		"Hotkeys": hotkey.Supported(), "HKSend": orOff(s.Cfg.SendHotkey()), "HKRecv": orOff(s.Cfg.ReceiveHotkey()), "HKHist": orOff(s.Cfg.HistoryHotkey())}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodPost {
@@ -152,12 +154,21 @@ func (s *SettingsUI) handle(w http.ResponseWriter, r *http.Request) {
 			if hkErr == nil {
 				c.HotkeyReceive, hkErr = s.checkHotkey(r.FormValue("hk_recv"), s.Cfg.ReceiveHotkey(), DefaultHotkeyReceive)
 			}
-			if hkErr == nil && c.SendHotkey() != "" && c.SendHotkey() == c.ReceiveHotkey() {
-				hkErr = errors.New("beide Tastenkürzel sind gleich")
+			if hkErr == nil {
+				c.HotkeyHistory, hkErr = s.checkHotkey(r.FormValue("hk_hist"), s.Cfg.HistoryHotkey(), DefaultHotkeyHistory)
+			}
+			if hkErr == nil {
+				seen := map[string]bool{}
+				for _, k := range []string{c.SendHotkey(), c.ReceiveHotkey(), c.HistoryHotkey()} {
+					if k != "" && seen[strings.ToLower(k)] {
+						hkErr = errors.New("zwei Tastenkürzel sind gleich")
+					}
+					seen[strings.ToLower(k)] = true
+				}
 			}
 			if hkErr != nil && err == nil {
 				err = hkErr
-				data["HKSend"], data["HKRecv"] = r.FormValue("hk_send"), r.FormValue("hk_recv")
+				data["HKSend"], data["HKRecv"], data["HKHist"] = r.FormValue("hk_send"), r.FormValue("hk_recv"), r.FormValue("hk_hist")
 			}
 		}
 		c.AutoReceive = r.FormValue("recv") != ""

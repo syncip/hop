@@ -164,3 +164,20 @@ func CopySelection() bool {
 	}
 	return false
 }
+
+// Paste presses Ctrl+V in the focused program (after the user has let go of any
+// modifier keys), like the Windows clipboard history does when an entry is chosen.
+func Paste() {
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	for time.Now().Before(deadline) && (keyDown(0x10) || keyDown(0x11) || keyDown(0x12) || keyDown(0x5B) || keyDown(0x5C)) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	const keyUp = 0x2
+	seq := []input{
+		{typ: 1, ki: keybdInput{vk: 0x11}},
+		{typ: 1, ki: keybdInput{vk: 'V'}},
+		{typ: 1, ki: keybdInput{vk: 'V', flags: keyUp}},
+		{typ: 1, ki: keybdInput{vk: 0x11, flags: keyUp}},
+	}
+	procSendInput.Call(uintptr(len(seq)), uintptr(unsafe.Pointer(&seq[0])), unsafe.Sizeof(seq[0]))
+}

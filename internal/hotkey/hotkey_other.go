@@ -14,3 +14,5 @@ func (m *Manager) Stop()                                     {}
 func Check(c Combo) error { return errors.New("globale Tastenkürzel werden hier nicht unterstützt") }
 
 func CopySelection() bool { return false }
+
+func Paste() {}
