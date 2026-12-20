@@ -30,7 +30,7 @@ class ShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val api = Api(this)
         if (!api.prefs.configured) {
-            toast("Wurmloch ist noch nicht eingerichtet")
+            toast("hop ist noch nicht eingerichtet")
             startActivity(Intent(this, MainActivity::class.java))
             finish()
             return
@@ -39,7 +39,7 @@ class ShareActivity : ComponentActivity() {
             WurmlochTheme {
                 AlertDialog(
                     onDismissRequest = {},
-                    title = { Text("Ins Wurmloch") },
+                    title = { Text("An hop senden") },
                     text = {
                         Column {
                             Text(status)

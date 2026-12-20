@@ -12,7 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/syncip/wurmloch/internal/store"
+	"github.com/syncip/hop/internal/store"
 )
 
 func setup(t *testing.T) (*httptest.Server, string, string) {

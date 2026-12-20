@@ -16,8 +16,8 @@ data class AppUpdate(val tag: String, val apkUrl: String, val apkSize: Long, val
 
 /** Checks GitHub Releases for a newer APK and hands it to the system installer. */
 object Updater {
-    private const val API = "https://api.github.com/repos/syncip/wurmloch/releases/latest"
-    private const val APK = "Wurmloch-android.apk"
+    private const val API = "https://api.github.com/repos/syncip/hop/releases/latest"
+    private const val APK = "hop-android.apk"
     private const val INTERVAL_MS = 6 * 60 * 60 * 1000L
 
     private fun parse(v: String): IntArray? {
@@ -46,7 +46,7 @@ object Updater {
         }
         val body = withContext(Dispatchers.IO) {
             Api.shared.newCall(
-                Request.Builder().url(API).header("Accept", "application/vnd.github+json").header("User-Agent", "wurmloch-android").build(),
+                Request.Builder().url(API).header("Accept", "application/vnd.github+json").header("User-Agent", "hop-android").build(),
             ).execute().use { r ->
                 if (!r.isSuccessful) throw ApiException(r.code, "Update-Prüfung fehlgeschlagen (HTTP ${r.code})")
                 r.body?.string() ?: ""
@@ -76,8 +76,8 @@ object Updater {
     suspend fun download(context: Context, u: AppUpdate, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "Wurmloch-${u.tag}.apk")
-        Api.shared.newCall(Request.Builder().url(u.apkUrl).header("User-Agent", "wurmloch-android").build()).execute().use { r ->
+        val file = File(dir, "hop-${u.tag}.apk")
+        Api.shared.newCall(Request.Builder().url(u.apkUrl).header("User-Agent", "hop-android").build()).execute().use { r ->
             if (!r.isSuccessful) throw ApiException(r.code, "Download fehlgeschlagen (HTTP ${r.code})")
             val total = r.body!!.contentLength().takeIf { it > 0 } ?: u.apkSize
             r.body!!.byteStream().use { input ->

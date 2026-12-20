@@ -31,14 +31,14 @@ jobs:
         run: |
           set -e
           V="${TAG}"
-          LDF="-s -w -X github.com/syncip/wurmloch/internal/version.Version=${V}"
+          LDF="-s -w -X github.com/syncip/hop/internal/version.Version=${V}"
           mkdir -p dist out
           build() { # goos goarch goarm name pkg
             d="out/$4_$1_$2${3:+v$3}"; mkdir -p "$d"
             ext=""; [ "$1" = windows ] && ext=".exe"
             CGO_ENABLED=0 GOOS=$1 GOARCH=$2 GOARM=$3 go build -trimpath -ldflags "$LDF" -o "$d/$4$ext" "./cmd/$4"
             cp LICENSE "$d/" 2>/dev/null || true
-            cp packaging/icons/wurmloch-256.png "$d/wurmloch.png"
+            cp packaging/icons/hop-256.png "$d/hop.png"
             arch="$2"; [ "$2" = arm ] && arch="armv$3"
             if [ "$1" = windows ]; then
               (cd "$d" && zip -q -r "../../dist/$4_$1_${arch}.zip" .)
@@ -46,10 +46,16 @@ jobs:
               tar -czf "dist/$4_$1_${arch}.tar.gz" -C "$d" .
             fi
           }
-          for a in amd64 arm64; do build linux $a "" wurmloch-server; build linux $a "" wurmloch; done
-          build linux arm 7 wurmloch-server
-          build linux arm 7 wurmloch
-          build windows amd64 "" wurmloch-server
+          for a in amd64 arm64; do build linux $a "" hop-server; build linux $a "" hop; done
+          build linux arm 7 hop-server
+          build linux arm 7 hop
+          build windows amd64 "" hop-server
+          # Compatibility: clients up to v0.3 (then called "Wurmloch") look for these names
+          # and a binary called "wurmloch" inside – give them the new hop binary.
+          for a in amd64 arm64 armv7; do
+            t=$(mktemp -d); tar -xzf "dist/hop_linux_$a.tar.gz" -C "$t"; mv "$t/hop" "$t/wurmloch"
+            tar -czf "dist/wurmloch_linux_$a.tar.gz" -C "$t" .; rm -rf "$t"
+          done
           ls -la dist
       - uses: actions/upload-artifact@v5
         with:
@@ -72,25 +78,32 @@ jobs:
           $num = ($v.TrimStart('v') -split '[-+]')[0]
           if ($num -notmatch '^\d+\.\d+\.\d+$') { $num = '0.0.0' }
           go install github.com/tc-hib/go-winres@latest
-          & "$(go env GOPATH)\bin\go-winres.exe" simply --icon packaging/icons/wurmloch-256.png --manifest gui `
-            --product-name Wurmloch --file-description "Wurmloch – geteilte Zwischenablage" `
-            --file-version "$num.0" --product-version "$num.0" --copyright "MIT License" --arch amd64 --out cmd/wurmloch/rsrc
-          $ldf = "-s -w -X github.com/syncip/wurmloch/internal/version.Version=$v"
+          & "$(go env GOPATH)\bin\go-winres.exe" simply --icon packaging/icons/hop-256.png --manifest gui `
+            --product-name hop --file-description "hop – geteilte Zwischenablage" `
+            --file-version "$num.0" --product-version "$num.0" --copyright "MIT License" --arch amd64 --out cmd/hop/rsrc
+          $ldf = "-s -w -X github.com/syncip/hop/internal/version.Version=$v"
           New-Item -ItemType Directory -Force dist/windows | Out-Null
           $env:CGO_ENABLED = '0'
-          go build -trimpath -ldflags "$ldf -H=windowsgui -X main.guiBuild=1" -o dist/windows/wurmloch.exe ./cmd/wurmloch
-          go build -trimpath -ldflags "$ldf" -o dist/windows/wurmloch-cli.exe ./cmd/wurmloch
+          go build -trimpath -ldflags "$ldf -H=windowsgui -X main.guiBuild=1" -o dist/windows/hop.exe ./cmd/hop
+          go build -trimpath -ldflags "$ldf" -o dist/windows/hop-cli.exe ./cmd/hop
+          Copy-Item dist/windows/hop-cli.exe dist/windows/hop.com
           Copy-Item LICENSE dist/windows/LICENSE.txt -ErrorAction SilentlyContinue
-          Compress-Archive -Force dist/windows/* dist/wurmloch_windows_amd64.zip
+          Compress-Archive -Force dist/windows/* dist/hop_windows_amd64.zip
           # portable: marker file keeps config next to the exe
-          New-Item -ItemType Directory -Force dist/portable/Wurmloch | Out-Null
-          Copy-Item dist/windows/* dist/portable/Wurmloch/
-          Set-Content -Encoding utf8 dist/portable/Wurmloch/portable.txt "Portabler Modus: Die Konfiguration (wurmloch.json) liegt in diesem Ordner."
-          Compress-Archive -Force dist/portable/Wurmloch dist/Wurmloch-portable_windows_amd64.zip
+          New-Item -ItemType Directory -Force dist/portable/hop | Out-Null
+          Copy-Item dist/windows/* dist/portable/hop/
+          Set-Content -Encoding utf8 dist/portable/hop/portable.txt "Portabler Modus: Die Konfiguration (hop.json) liegt in diesem Ordner."
+          Compress-Archive -Force dist/portable/hop dist/hop-portable_windows_amd64.zip
           # installer
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$num" "/DSrcDir=..\..\dist\windows" packaging\windows\wurmloch.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$num" "/DSrcDir=..\..\dist\windows" packaging\windows\hop.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          # Compatibility for clients up to v0.3 ("Wurmloch"): same files under the old names.
+          New-Item -ItemType Directory -Force dist/legacy | Out-Null
+          Copy-Item dist/windows/hop.exe dist/legacy/wurmloch.exe
+          Copy-Item dist/windows/hop-cli.exe dist/legacy/wurmloch-cli.exe
+          Compress-Archive -Force dist/legacy/* dist/wurmloch_windows_amd64.zip
+          Copy-Item dist/hop-setup.exe dist/Wurmloch-Setup.exe
           Get-ChildItem dist
       - uses: actions/upload-artifact@v5
         with:
@@ -135,7 +148,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
           mkdir -p ../dist
-          cp app/build/outputs/apk/release/app-release.apk ../dist/Wurmloch-android.apk
+          cp app/build/outputs/apk/release/app-release.apk ../dist/hop-android.apk
+          # compatibility: the app up to v0.3 looks for this name
+          cp ../dist/hop-android.apk ../dist/Wurmloch-android.apk
       - uses: actions/upload-artifact@v5
         with:
           name: android
@@ -172,7 +187,7 @@ jobs:
           tags: ${{ steps.tags.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=Wurmloch – geteilte Zwischenablage (Server)
+            org.opencontainers.image.description=hop – geteilte Zwischenablage (Server)
             org.opencontainers.image.licenses=MIT
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -198,28 +213,30 @@ jobs:
 
           **Server (Ubuntu/Debian):**
           ```bash
-          curl -fsSL https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-server.sh | sudo bash -s -- --domain clip.example.com
+          curl -fsSL https://raw.githubusercontent.com/syncip/hop/main/scripts/install-server.sh | sudo bash -s -- --domain clip.example.com
           ```
 
           **Server per Docker Compose:**
           ```bash
-          curl -fsSLO https://raw.githubusercontent.com/syncip/wurmloch/main/docker-compose.yml && docker compose up -d
+          curl -fsSLO https://raw.githubusercontent.com/syncip/hop/main/docker-compose.yml && docker compose up -d
           ```
 
           **Linux-Client:**
           ```bash
-          curl -fsSL https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-client.sh | bash
+          curl -fsSL https://raw.githubusercontent.com/syncip/hop/main/scripts/install-client.sh | bash
           ```
 
-          **Windows:** `Wurmloch-Setup.exe` (Installer), `Wurmloch-portable_windows_amd64.zip` (portabel) oder
+          **Windows:** `hop-setup.exe` (Installer), `hop-portable_windows_amd64.zip` (portabel) oder
           ```powershell
-          irm https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-client.ps1 | iex
+          irm https://raw.githubusercontent.com/syncip/hop/main/scripts/install-client.ps1 | iex
           ```
 
-          **Android:** `Wurmloch-android.apk` herunterladen und installieren.
+          **Android:** `hop-android.apk` herunterladen und installieren.
+
+          <sub>Dateien mit „wurmloch“ im Namen sind nur für die automatische Aktualisierung älterer Versionen da.</sub>
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "Wurmloch $TAG" --notes-file notes.md --generate-notes
+            gh release create "$TAG" dist/* --title "hop $TAG" --notes-file notes.md --generate-notes
           fi

@@ -1,10 +1,11 @@
-// Package tray implements the Wurmloch system tray app for Windows and Linux.
+// Package tray implements the hop system tray app for Windows and Linux.
 package tray
 
 import (
 	"context"
 	_ "embed"
 	"fmt"
+	"github.com/syncip/hop/internal/popup"
 	"log"
 	"net"
 	"os"
@@ -16,10 +17,10 @@ import (
 
 	"fyne.io/systray"
 
-	"github.com/syncip/wurmloch/internal/client"
-	"github.com/syncip/wurmloch/internal/hotkey"
-	"github.com/syncip/wurmloch/internal/update"
-	"github.com/syncip/wurmloch/internal/version"
+	"github.com/syncip/hop/internal/client"
+	"github.com/syncip/hop/internal/hotkey"
+	"github.com/syncip/hop/internal/update"
+	"github.com/syncip/hop/internal/version"
 )
 
 var (
@@ -59,6 +60,7 @@ type app struct {
 
 	mStatus   *systray.MenuItem
 	mOpen     *systray.MenuItem
+	mOpenFull *systray.MenuItem
 	mSendClip *systray.MenuItem
 	mSendFile *systray.MenuItem
 	mRecent   *systray.MenuItem
@@ -92,6 +94,7 @@ type app struct {
 // previous instance (which just installed an update) to release the lock.
 func Run(cfg *client.Config, afterUpdate bool) {
 	update.Cleanup()
+	client.MigrateLegacy()
 	ln, err := net.Listen("tcp", lockAddr)
 	for i := 0; err != nil && afterUpdate && i < 40; i++ {
 		time.Sleep(250 * time.Millisecond)
@@ -121,7 +124,7 @@ func (a *app) acceptSignals(ln net.Listener) {
 		n, _ := c.Read(buf)
 		_ = c.Close()
 		if strings.TrimSpace(string(buf[:n])) == "open" {
-			a.openUI()
+			a.openUI(true)
 		}
 	}
 }
@@ -129,16 +132,20 @@ func (a *app) acceptSignals(ln net.Listener) {
 func (a *app) onReady() {
 	systray.SetIcon(icon(false))
 	systray.SetTitle("")
-	systray.SetTooltip("Wurmloch")
+	systray.SetTooltip("hop")
 
-	a.mStatus = systray.AddMenuItem("Wurmloch – verbinde …", "")
+	a.mStatus = systray.AddMenuItem("hop – verbinde …", "")
 	a.mStatus.Disable()
 	a.mUpdate = systray.AddMenuItem("Update installieren", "Neue Version herunterladen, installieren und neu starten")
 	a.mUpdate.Hide()
 	systray.AddSeparator()
-	a.mOpen = systray.AddMenuItem("Wurmloch öffnen", "Alle Inhalte und Geräte im Browser-Fenster anzeigen")
+	a.mOpen = systray.AddMenuItem("hop öffnen", "Kompaktes Fenster mit allen Inhalten (auch: Linksklick aufs Symbol)")
+	a.mOpenFull = systray.AddMenuItem("Volle Ansicht öffnen", "Senden, Geräte, Verbinden und Einstellungen")
+	// left click on the tray icon opens the compact window, right click the menu
+	systray.SetOnTapped(func() { a.openUI(true) })
+	popup.OnClick(func() { a.openUI(true) }) // clicking the clipboard popup opens hop
 	a.mSendClip = systray.AddMenuItem("Zwischenablage jetzt senden", "")
-	a.mRecvClip = systray.AddMenuItem("Neuesten Text in die Zwischenablage", "Den zuletzt ins Wurmloch gelegten Text hier einfügbar machen")
+	a.mRecvClip = systray.AddMenuItem("Neuesten Text in die Zwischenablage", "Den zuletzt an hop gesendeten Text hier einfügbar machen")
 	a.mSendFile = systray.AddMenuItem("Datei senden …", "")
 	a.mRecent = systray.AddMenuItem("Letzte Inhalte", "Klick: Text kopieren bzw. Datei herunterladen")
 	for i := range a.mSlots {
@@ -155,11 +162,11 @@ func (a *app) onReady() {
 	a.mKey = systray.AddMenuItem("", "Dein Schlüssel (UUID) – wie ein Passwort behandeln")
 	a.mKeyShow = a.mKey.AddSubMenuItem("Schlüssel anzeigen", "")
 	a.mKeyCopy = a.mKey.AddSubMenuItem("Schlüssel kopieren", "")
-	a.mLinkCopy = a.mKey.AddSubMenuItem("Kopplungs-Link kopieren", "Zum Einrichten weiterer Geräte (wurmloch pair LINK)")
+	a.mLinkCopy = a.mKey.AddSubMenuItem("Kopplungs-Link kopieren", "Zum Einrichten weiterer Geräte (hop pair LINK)")
 	a.renderKey()
 	a.mSettings = systray.AddMenuItem("Einstellungen …", "")
 	systray.AddSeparator()
-	about := systray.AddMenuItem("Wurmloch "+version.Version+portableNote(), "")
+	about := systray.AddMenuItem("hop "+version.Version+portableNote(), "")
 	a.mUpdateCheck = about.AddSubMenuItem("Jetzt nach Updates suchen", "")
 	a.mUpdateAuto = about.AddSubMenuItemCheckbox("Automatisch nach Updates suchen", "", !a.cfg.NoUpdateCheck)
 	a.mQuit = systray.AddMenuItem("Beenden", "")
@@ -203,7 +210,9 @@ func (a *app) loop() {
 	for {
 		select {
 		case <-a.mOpen.ClickedCh:
-			a.openUI()
+			a.openUI(true)
+		case <-a.mOpenFull.ClickedCh:
+			a.openUI(false)
 		case <-a.mSendClip.ClickedCh:
 			go a.sendClipboard()
 		case <-a.mRecvClip.ClickedCh:
@@ -232,7 +241,7 @@ func (a *app) loop() {
 		case <-a.mAutostrt.ClickedCh:
 			on := !client.AutostartEnabled()
 			if err := client.SetAutostart(on); err != nil {
-				client.Notify("Wurmloch", "Autostart konnte nicht geändert werden: "+err.Error())
+				client.Notify("hop", "Autostart konnte nicht geändert werden: "+err.Error())
 			}
 			setChecked(a.mAutostrt, client.AutostartEnabled())
 		case <-a.mSettings.ClickedCh:
@@ -290,7 +299,7 @@ func (a *app) start() {
 	ag.OnChange = func() { a.render(ag) }
 	ag.OnSent = func(it client.Item) {
 		if !a.cfg.NoClipPopup {
-			client.NotifyClip("Ins Wurmloch gesendet", a.popupText(it))
+			client.NotifyClip("An hop gesendet", a.popupText(it))
 		}
 	}
 	ag.OnIncoming = func(it client.Item) {
@@ -298,7 +307,7 @@ func (a *app) start() {
 			client.NotifyClip("In die Zwischenablage kopiert", a.popupText(it)+"\nvon "+it.DeviceName)
 		}
 		if it.Kind == "file" {
-			client.Notify("Datei im Wurmloch: "+it.FileName, fmt.Sprintf("von %s · %s – über das Tray-Menü herunterladen", it.DeviceName, human(it.Size)))
+			client.Notify("Datei in hop: "+it.FileName, fmt.Sprintf("von %s · %s – über das Tray-Menü herunterladen", it.DeviceName, human(it.Size)))
 		}
 	}
 	ag.OnAuthFail = func() {
@@ -330,7 +339,7 @@ func (a *app) renderKey() {
 	}
 }
 
-// copySecret puts text into the clipboard without auto-sending it to the Wurmloch.
+// copySecret puts text into the clipboard without auto-sending it to the hop.
 func (a *app) copySecret(text, msg string) {
 	var err error
 	if ag := a.currentAgent(); ag != nil {
@@ -339,10 +348,10 @@ func (a *app) copySecret(text, msg string) {
 		err = client.WriteClipboard(text)
 	}
 	if err != nil {
-		client.Notify("Wurmloch", "Kopieren fehlgeschlagen: "+err.Error())
+		client.Notify("hop", "Kopieren fehlgeschlagen: "+err.Error())
 		return
 	}
-	client.Notify("Wurmloch", msg)
+	client.Notify("hop", msg)
 }
 
 func (a *app) restart() {
@@ -368,7 +377,7 @@ func (a *app) applyHotkeys() {
 		}
 		c, err := hotkey.Parse(spec)
 		if err != nil {
-			client.Notify("Wurmloch: Tastenkürzel ungültig", err.Error())
+			client.Notify("hop: Tastenkürzel ungültig", err.Error())
 			return
 		}
 		binds = append(binds, hotkey.Binding{Combo: c, Fn: fn})
@@ -378,7 +387,7 @@ func (a *app) applyHotkeys() {
 	add(a.cfg.ReceiveHotkey(), a.hotkeyReceive, &recvLabel)
 	for combo, err := range a.hotkeys.Start(binds) {
 		log.Printf("Tastenkürzel %s: %v", combo, err)
-		client.Notify("Wurmloch: Tastenkürzel belegt", err.Error()+" – in den Einstellungen eine andere Kombination wählen.")
+		client.Notify("hop: Tastenkürzel belegt", err.Error()+" – in den Einstellungen eine andere Kombination wählen.")
 	}
 	a.mSendClip.SetTitle(sendLabel)
 	a.mRecvClip.SetTitle(recvLabel)
@@ -393,15 +402,15 @@ func (a *app) hotkeySend() {
 	hotkey.CopySelection()
 	it, err := ag.SendClipboard()
 	if err != nil {
-		client.Notify("Wurmloch", err.Error())
+		client.Notify("hop", err.Error())
 		return
 	}
 	if it == nil && !a.cfg.NoClipPopup { // already sent by automatic sync a moment ago
-		client.NotifyClip("Ins Wurmloch gesendet", "bereits übertragen")
+		client.NotifyClip("An hop gesendet", "bereits übertragen")
 	}
 }
 
-// hotkeyReceive puts the newest text from the Wurmloch into the clipboard.
+// hotkeyReceive puts the newest text from the hop into the clipboard.
 func (a *app) hotkeyReceive() {
 	ag := a.currentAgent()
 	if ag == nil {
@@ -412,15 +421,15 @@ func (a *app) hotkeyReceive() {
 			continue
 		}
 		if err := ag.CopyToClipboard(it.Text); err != nil {
-			client.Notify("Wurmloch", "Kopieren fehlgeschlagen: "+err.Error())
+			client.Notify("hop", "Kopieren fehlgeschlagen: "+err.Error())
 			return
 		}
 		if !a.cfg.NoClipPopup {
-			client.NotifyClip("Aus dem Wurmloch kopiert", a.popupText(it)+"\nvon "+it.DeviceName)
+			client.NotifyClip("Aus hop kopiert", a.popupText(it)+"\nvon "+it.DeviceName)
 		}
 		return
 	}
-	client.Notify("Wurmloch", "Kein Text im Wurmloch.")
+	client.Notify("hop", "Kein Text in hop.")
 }
 
 func (a *app) currentAgent() *client.Agent {
@@ -438,14 +447,14 @@ func (a *app) render(ag *client.Agent) {
 	items := ag.Items()
 	if online {
 		a.mStatus.SetTitle(fmt.Sprintf("Verbunden · %d Inhalte", len(items)))
-		systray.SetTooltip("Wurmloch – verbunden")
+		systray.SetTooltip("hop – verbunden")
 	} else {
 		t := "Offline – verbinde erneut …"
 		if errText != "" && len(errText) < 60 {
 			t = "Offline: " + errText
 		}
 		a.mStatus.SetTitle(t)
-		systray.SetTooltip("Wurmloch – offline")
+		systray.SetTooltip("hop – offline")
 	}
 	for i := range a.mSlots {
 		if i < len(items) {
@@ -477,7 +486,7 @@ func (a *app) useSlot(i int) {
 	it := a.slotItems[i]
 	if it.Kind == "text" {
 		if err := ag.CopyToClipboard(it.Text); err != nil {
-			client.Notify("Wurmloch", "Kopieren fehlgeschlagen: "+err.Error())
+			client.Notify("hop", "Kopieren fehlgeschlagen: "+err.Error())
 		}
 		return
 	}
@@ -499,7 +508,7 @@ func (a *app) sendClipboard() {
 		return
 	}
 	if _, err := ag.SendClipboard(); err != nil {
-		client.Notify("Wurmloch", err.Error())
+		client.Notify("hop", err.Error())
 	}
 }
 
@@ -511,7 +520,7 @@ func (a *app) sendFiles() {
 	}
 	files, err := pickFiles()
 	if err != nil {
-		client.Notify("Wurmloch", err.Error())
+		client.Notify("hop", err.Error())
 		return
 	}
 	for _, f := range files {
@@ -524,12 +533,12 @@ func (a *app) sendFiles() {
 	}
 }
 
-func (a *app) openUI() {
+func (a *app) openUI(dock bool) {
 	if !a.cfg.Configured() {
 		a.openSettings()
 		return
 	}
-	if err := client.OpenClientWindow(a.cfg); err != nil {
+	if err := client.OpenClientWindow(a.cfg, dock); err != nil {
 		log.Print(err)
 	}
 }
@@ -537,10 +546,10 @@ func (a *app) openUI() {
 func (a *app) openSettings() {
 	u, err := a.settings.URL()
 	if err != nil {
-		client.Notify("Wurmloch", err.Error())
+		client.Notify("hop", err.Error())
 		return
 	}
-	_ = client.OpenAppWindow(u)
+	_ = client.OpenAppWindow(u, 440, 720)
 }
 
 func human(n int64) string {
@@ -561,17 +570,17 @@ func pickFiles() ([]string, error) {
 	var err error
 	switch runtime.GOOS {
 	case "windows":
-		ps := `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; $d.Title = 'Wurmloch – Dateien senden'; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.FileNames -join "` + "`n" + `" }`
+		ps := `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; $d.Title = 'hop – Dateien senden'; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.FileNames -join "` + "`n" + `" }`
 		cmd := exec.Command("powershell", "-NoProfile", "-STA", "-Command", ps)
 		hideCmd(cmd)
 		out, err = cmd.Output()
 	default:
 		if p, e := exec.LookPath("zenity"); e == nil {
-			out, err = exec.Command(p, "--file-selection", "--multiple", "--separator=\n", "--title=Wurmloch – Dateien senden").Output()
+			out, err = exec.Command(p, "--file-selection", "--multiple", "--separator=\n", "--title=hop – Dateien senden").Output()
 		} else if p, e := exec.LookPath("kdialog"); e == nil {
 			out, err = exec.Command(p, "--getopenfilename", os.Getenv("HOME"), "--multiple", "--separate-output").Output()
 		} else {
-			return nil, fmt.Errorf("kein Dateidialog gefunden (zenity oder kdialog installieren) – alternativ: wurmloch send DATEI")
+			return nil, fmt.Errorf("kein Dateidialog gefunden (zenity oder kdialog installieren) – alternativ: hop send DATEI")
 		}
 	}
 	if err != nil {
@@ -607,7 +616,7 @@ func (a *app) updateLoop() {
 func (a *app) checkUpdate(manual bool) {
 	if update.IsDevBuild() {
 		if manual {
-			client.Notify("Wurmloch", "Entwicklerversion – keine automatischen Updates.")
+			client.Notify("hop", "Entwicklerversion – keine automatischen Updates.")
 		}
 		return
 	}
@@ -616,13 +625,13 @@ func (a *app) checkUpdate(manual bool) {
 	rel, err := update.Check(ctx)
 	if err != nil {
 		if manual {
-			client.Notify("Wurmloch", err.Error())
+			client.Notify("hop", err.Error())
 		}
 		return
 	}
 	if rel == nil {
 		if manual {
-			client.Notify("Wurmloch ist aktuell", "Version "+version.Version)
+			client.Notify("hop ist aktuell", "Version "+version.Version)
 		}
 		return
 	}
@@ -634,7 +643,7 @@ func (a *app) checkUpdate(manual bool) {
 	a.mUpdate.Show()
 	if manual || a.notified != rel.Tag {
 		a.notified = rel.Tag
-		client.Notify("Wurmloch "+rel.Tag+" ist verfügbar", "Im Tray-Menü auf „Update installieren“ klicken.")
+		client.Notify("hop "+rel.Tag+" ist verfügbar", "Im Tray-Menü auf „Update installieren“ klicken.")
 	}
 }
 
@@ -662,7 +671,7 @@ func (a *app) installUpdate() {
 	}
 	if res == update.Restart {
 		if err := update.Relaunch("tray", "--after-update"); err != nil {
-			client.Notify("Wurmloch", "Update installiert – bitte Wurmloch neu starten.")
+			client.Notify("hop", "Update installiert – bitte hop neu starten.")
 		}
 	}
 	systray.Quit()

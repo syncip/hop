@@ -37,13 +37,14 @@ type Config struct {
 }
 
 // Portable reports whether the client runs in portable mode: a file named
-// "portable" or "wurmloch.json" next to the executable keeps all data there.
+// "portable", "portable.txt" or "hop.json" (formerly "wurmloch.json") next to
+// the executable keeps all data there.
 func Portable() bool {
 	dir := exeDir()
 	if dir == "" {
 		return false
 	}
-	for _, n := range []string{"portable", "portable.txt", "wurmloch.json"} {
+	for _, n := range []string{"portable", "portable.txt", "hop.json", "wurmloch.json"} {
 		if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
 			return true
 		}
@@ -62,16 +63,33 @@ func exeDir() string {
 	return filepath.Dir(exe)
 }
 
+// ConfigPath returns where the configuration lives: $HOP_CONFIG, hop.json next
+// to the executable (portable) or the user config dir (%APPDATA%\hop, ~/.config/hop).
 func ConfigPath() string {
-	if p := os.Getenv("WURMLOCH_CONFIG"); p != "" {
+	if p := os.Getenv("HOP_CONFIG"); p != "" {
 		return p
 	}
+	if p := os.Getenv("WURMLOCH_CONFIG"); p != "" { // before the rename to hop
+		return p
+	}
+	if Portable() {
+		return filepath.Join(exeDir(), "hop.json")
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		dir = "."
+	}
+	return filepath.Join(dir, "hop", "config.json")
+}
+
+// legacyConfigPath is where clients up to v0.3 (named "Wurmloch") kept their configuration.
+func legacyConfigPath() string {
 	if Portable() {
 		return filepath.Join(exeDir(), "wurmloch.json")
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
-		dir = "."
+		return ""
 	}
 	name := "wurmloch"
 	if runtime.GOOS == "windows" {
@@ -95,6 +113,15 @@ func Load() (*Config, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	migrated := false
+	if len(b) == 0 && os.Getenv("HOP_CONFIG") == "" && os.Getenv("WURMLOCH_CONFIG") == "" {
+		// Take over the configuration of the former "Wurmloch" client (key, device id, settings).
+		if lp := legacyConfigPath(); lp != "" && lp != p {
+			if lb, err := os.ReadFile(lp); err == nil && len(lb) > 0 {
+				b, migrated = lb, true
+			}
+		}
+	}
 	if len(b) > 0 {
 		if err := json.Unmarshal(b, c); err != nil {
 			return nil, fmt.Errorf("Konfiguration %s fehlerhaft: %w", p, err)
@@ -111,7 +138,7 @@ func Load() (*Config, error) {
 		c.DeviceName = defaultDeviceName()
 		changed = true
 	}
-	if changed && c.Configured() {
+	if (changed || migrated) && c.Configured() {
 		_ = c.Save()
 	}
 	return c, nil
@@ -149,11 +176,11 @@ func NormalizeServer(s string) (string, error) {
 	return strings.TrimRight(u.Scheme+"://"+u.Host+u.Path, "/"), nil
 }
 
-// ParsePairLink reads wurmloch://pair?server=...&key=... links.
+// ParsePairLink reads hop://pair?server=...&key=... links (and the older wurmloch://pair links).
 func ParsePairLink(link string) (server, key string, err error) {
 	u, err := url.Parse(strings.TrimSpace(link))
-	if err != nil || u.Scheme != "wurmloch" {
-		return "", "", errors.New("kein gültiger Wurmloch-Link (wurmloch://pair?...)")
+	if err != nil || (u.Scheme != "hop" && u.Scheme != "wurmloch") {
+		return "", "", errors.New("kein gültiger Kopplungs-Link (hop://pair?...)")
 	}
 	q := u.Query()
 	server, key = q.Get("server"), q.Get("key")
@@ -195,9 +222,9 @@ func MaskKey(k string) string {
 	return k[:4] + strings.Repeat("•", 4) + "-••••-••••-••••-••••" + k[len(k)-4:]
 }
 
-// PairLink builds the wurmloch://pair link other devices can be set up with.
+// PairLink builds the hop://pair link other devices can be set up with.
 func PairLink(server, key string) string {
-	return "wurmloch://pair?server=" + url.QueryEscape(server) + "&key=" + url.QueryEscape(key)
+	return "hop://pair?server=" + url.QueryEscape(server) + "&key=" + url.QueryEscape(key)
 }
 
 // Default global shortcuts. Strg+Alt is AltGr on German keyboards, but AltGr+C/V type nothing.
@@ -207,10 +234,10 @@ const (
 	HotkeyOff            = "aus"
 )
 
-// SendHotkey returns the shortcut that copies the selection into the Wurmloch ("" = off).
+// SendHotkey returns the shortcut that copies the selection into hop ("" = off).
 func (c *Config) SendHotkey() string { return hotkeyOr(c.HotkeySend, DefaultHotkeySend) }
 
-// ReceiveHotkey returns the shortcut that puts the newest Wurmloch text into the clipboard ("" = off).
+// ReceiveHotkey returns the shortcut that puts the newest hop text into the clipboard ("" = off).
 func (c *Config) ReceiveHotkey() string { return hotkeyOr(c.HotkeyReceive, DefaultHotkeyReceive) }
 
 func hotkeyOr(v, def string) string {

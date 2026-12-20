@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Agent keeps the local clipboard and the Wurmloch in sync and caches the item list.
+// Agent keeps the local clipboard and hop in sync and caches the item list.
 type Agent struct {
 	API *API
 

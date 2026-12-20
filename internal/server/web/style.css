@@ -123,8 +123,6 @@ main { max-width: 920px; margin: 0 auto; padding: 20px; }
   main { padding: 12px; }
   .pair { grid-template-columns: 1fr; }
   .qr { width: 100%; height: auto; max-width: 300px; }
-  .item { flex-wrap: wrap; }
-  .actions { width: 100%; }
   #whoami { display: none; }
   .user-form { flex-wrap: wrap; }
 }
@@ -165,7 +163,6 @@ button.live.on::before { content: ""; display: inline-block; width: 7px; height:
   .item, .device { padding: 9px 10px; gap: 9px; }
   .item-icon { width: 32px; height: 32px; font-size: 10px; border-radius: 8px; }
   .item-text { font-size: 14px; max-height: 6em; }
-  .actions { padding-left: 41px; }
   .item.new { animation-duration: .4s; }
   .empty { padding: 24px 0; }
 }
@@ -181,3 +178,50 @@ label.check input { width: auto; }
 .lb-bar .lb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-bar .muted { color: #aaa; }
 .lb-bar button { background: transparent; color: #fff; border-color: #fff4; }
+
+/* v0.4: icon actions, editing, links, link previews, media, dock mode */
+.ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ib { width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 8px; border-color: transparent; background: transparent; color: var(--muted); text-decoration: none; }
+.ib:hover { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.ib.danger:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.ib.on { color: var(--accent); }
+.ib.primary { color: var(--accent-fg); background: var(--accent); }
+.item-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; margin-top: 4px; }
+.item-foot .meta { margin-top: 0; padding-bottom: 7px; flex: 1 1 160px; }
+.actions { gap: 0; margin-left: auto; }
+.item-icon .ic { width: 16px; height: 16px; }
+.item-text a.tlink { color: var(--accent); word-break: break-all; }
+.edit-area { font-family: inherit; font-size: 14px; resize: vertical; min-height: 70px; }
+.item.editing { border-color: var(--accent); }
+.item-media { display: block; width: 100%; max-height: 260px; margin-top: 8px; border-radius: 8px; background: #000; }
+.item-audio { display: block; width: 100%; margin-top: 8px; height: 36px; }
+.lp { display: flex; gap: 10px; align-items: center; margin-top: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; color: inherit; text-decoration: none; background: var(--bg); max-width: 520px; }
+.lp:hover { border-color: var(--accent); }
+.lp-thumb { position: relative; width: 96px; height: 54px; flex: none; border-radius: 6px; overflow: hidden; background: var(--line); }
+.lp-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lp-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; }
+.lp-play .ic { width: 26px; height: 26px; padding: 4px; border-radius: 50%; background: rgba(0, 0, 0, .55); stroke: none; }
+.lp-text { min-width: 0; flex: 1; }
+.lp-title { font-weight: 600; font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lp-site { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dock-toggle { width: 30px; height: 30px; }
+
+/* dock mode: just the items and the online count */
+body.dock .composer, body.dock .tabs, body.dock .filter, body.dock .tab-head, body.dock #whoami { display: none; }
+body.dock main { padding: 8px; }
+body.dock .topbar { padding: 6px 10px; }
+body.dock .brand { font-size: 15px; }
+body.dock .logo { width: 20px; height: 20px; }
+body.dock .items { gap: 6px; }
+body.dock .item { padding: 8px 9px; gap: 8px; border-radius: 10px; }
+body.dock .item-icon { width: 30px; height: 30px; font-size: 10px; border-radius: 7px; }
+body.dock .item-text { font-size: 13.5px; max-height: 4.4em; }
+body.dock .item-preview { max-height: 120px; }
+body.dock .item-media { max-height: 180px; }
+body.dock .ib { width: 28px; height: 28px; }
+body.dock .ic { width: 16px; height: 16px; }
+body.dock .meta .from { display: none; }
+body.dock .lp-thumb { width: 72px; height: 40px; }
+body.dock .composer:has(#uploads:not(:empty)) { display: block; position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 10; }
+body.dock .composer:has(#uploads:not(:empty)) > :not(#uploads) { display: none; }
+body.drag::after { content: "Dateien loslassen zum Senden"; position: fixed; inset: 8px; border: 2px dashed var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--accent-soft) 85%, transparent); display: grid; place-items: center; font-weight: 600; color: var(--accent); z-index: 40; pointer-events: none; }

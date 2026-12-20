@@ -1,4 +1,4 @@
-// Package store persists users, devices and clipboard items of a Wurmloch server.
+// Package store persists users, devices and clipboard items of a hop server.
 //
 // Metadata lives in a single JSON file (state.json) that is written atomically;
 // file contents live in <data>/files/<item-id>. For a personal clipboard server
@@ -59,6 +59,7 @@ type Item struct {
 	DeviceID   string    `json:"device_id,omitempty"`
 	DeviceName string    `json:"device_name,omitempty"`
 	ShareToken string    `json:"share_token,omitempty"` // non-empty = public link active
+	Edited     time.Time `json:"edited,omitzero"`
 }
 
 // Never is the expiry of items that do not expire.
@@ -100,7 +101,7 @@ func newID() string {
 // HashToken normalizes and hashes a user key. Only hashes are stored.
 func HashToken(token string) string {
 	t := strings.ToLower(strings.TrimSpace(token))
-	sum := sha256.Sum256([]byte("wurmloch:" + t))
+	sum := sha256.Sum256([]byte("wurmloch:" + t)) // prefix from before the rename to hop – keep, or all keys break
 	return hex.EncodeToString(sum[:])
 }
 

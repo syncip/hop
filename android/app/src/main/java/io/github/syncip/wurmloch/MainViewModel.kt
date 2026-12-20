@@ -83,7 +83,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val isNew = u != null && u.tag != update?.tag
             update = u
             if (u != null && (manual || isNew)) showUpdateDialog = true
-            if (u == null && manual) message = "Wurmloch ist aktuell (${BuildConfig.VERSION_NAME})"
+            if (u == null && manual) message = "hop ist aktuell (${BuildConfig.VERSION_NAME})"
         } catch (e: Exception) {
             if (manual) message = e.message
         }
@@ -215,6 +215,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun copy(item: Item) {
         Clip.write(getApplication(), item.text)
         message = "Kopiert"
+    }
+
+    private fun replaceItem(it: Item) {
+        items.indexOfFirst { x -> x.id == it.id }.takeIf { i -> i >= 0 }?.let { i -> items[i] = it }
+    }
+
+    fun editText(item: Item, text: String) = viewModelScope.launch {
+        try {
+            replaceItem(api.updateItem(item.id, org.json.JSONObject().put("text", text)))
+            message = "Gespeichert"
+        } catch (e: Exception) {
+            message = e.message
+        }
+    }
+
+    fun renameFile(item: Item, name: String) = viewModelScope.launch {
+        try {
+            replaceItem(api.updateItem(item.id, org.json.JSONObject().put("file_name", name)))
+            message = "Umbenannt"
+        } catch (e: Exception) {
+            message = e.message
+        }
+    }
+
+    /** Creates the public link if needed and copies it. */
+    fun copyPublicLink(item: Item) = viewModelScope.launch {
+        try {
+            val it = if (item.shareUrl.isBlank()) api.share(item.id).also { s -> replaceItem(s) } else item
+            Clip.write(getApplication(), api.absolute(it.shareUrl), "hop-Link")
+            message = "Öffentlicher Link kopiert"
+        } catch (e: Exception) {
+            message = e.message
+        }
+    }
+
+    fun unshare(item: Item) = viewModelScope.launch {
+        try {
+            replaceItem(api.unshare(item.id))
+            message = "Link deaktiviert"
+        } catch (e: Exception) {
+            message = e.message
+        }
     }
 
     fun delete(item: Item) = viewModelScope.launch {

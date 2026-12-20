@@ -1,4 +1,4 @@
-// Command wurmloch is the Wurmloch desktop client: tray app, background sync and CLI.
+// Command hop is the hop desktop client: tray app, background sync and CLI.
 package main
 
 import (
@@ -18,38 +18,42 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/syncip/wurmloch/internal/client"
-	"github.com/syncip/wurmloch/internal/tray"
-	"github.com/syncip/wurmloch/internal/update"
-	"github.com/syncip/wurmloch/internal/version"
+	"github.com/syncip/hop/internal/client"
+	"github.com/syncip/hop/internal/tray"
+	"github.com/syncip/hop/internal/update"
+	"github.com/syncip/hop/internal/version"
 )
 
 // guiBuild is set to "1" for the Windows GUI executable (no console window).
 var guiBuild = ""
 
-const usage = `Wurmloch – geteilte Zwischenablage für alle deine Geräte
+const usage = `hop – geteilte Zwischenablage für alle deine Geräte
 
-Verwendung:
-  wurmloch                      Tray-App starten (bzw. Hilfe ohne Desktop)
-  wurmloch setup                Server, Schlüssel und Gerätename einrichten
-  wurmloch pair LINK            Mit Kopplungs-Link einrichten (wurmloch://pair?...)
-  wurmloch send DATEI...        Dateien ins Wurmloch legen
-  wurmloch send -t "TEXT"       Text senden   (echo hi | wurmloch send -)
-  wurmloch send                 Aktuelle Zwischenablage senden
-  wurmloch list                 Inhalte anzeigen
-  wurmloch get [NR|ID]          Inhalt holen (Text -> Ausgabe, Datei -> aktueller Ordner)
-  wurmloch get --clip [NR|ID]   Text in die lokale Zwischenablage legen
-  wurmloch rm NR|ID|--all       Inhalt(e) löschen
-  wurmloch devices              Verbundene Geräte anzeigen
-  wurmloch watch                Zwischenablage ohne Tray im Hintergrund synchronisieren
-  wurmloch open                 Web-Oberfläche öffnen
-  wurmloch autostart on|off     Beim Anmelden starten
-  wurmloch status               Konfiguration und Verbindung prüfen
-  wurmloch update [--check]     Auf neue Version prüfen und installieren
-  wurmloch version
+Kurz:
+  hop send DATEI...        Dateien senden               (auch: hop DATEI)
+  echo text | hop          Text senden                  (auch: hop send -t "TEXT")
+  hop copy                 Aktuelle Zwischenablage senden
+  hop paste                Neuesten Inhalt holen        (Text -> Ausgabe, Datei -> Ordner)
+  hop paste --clip         Neuesten Text in die Zwischenablage legen
+  hop list                 Inhalte anzeigen
+
+Alle Befehle:
+  hop                      Tray-App starten (bzw. Hilfe ohne Desktop)
+  hop setup                Server, Schlüssel und Gerätename einrichten
+  hop pair LINK            Mit Kopplungs-Link einrichten (hop://pair?...)
+  hop send [DATEI...|-]    Dateien, Standardeingabe (-) oder Zwischenablage senden
+  hop paste [NR|ID] [-o DIR] [--clip]   Inhalt holen (Alias: get)
+  hop rm NR|ID|--all       Inhalt(e) löschen
+  hop devices              Verbundene Geräte anzeigen
+  hop watch                Zwischenablage ohne Tray im Hintergrund synchronisieren
+  hop open                 Web-Oberfläche öffnen
+  hop autostart on|off     Beim Anmelden starten
+  hop status               Konfiguration und Verbindung prüfen
+  hop update [--check]     Auf neue Version prüfen und installieren
+  hop version
 
 Optionen für send: --ttl 1h (Lebensdauer, Standard vom Server)
-NR bezieht sich auf die Nummer aus "wurmloch list" (1 = neuester Inhalt).
+NR bezieht sich auf die Nummer aus "hop list" (1 = neuester Inhalt).
 `
 
 func main() {
@@ -60,6 +64,10 @@ func main() {
 		fail(err)
 	}
 	if len(args) == 0 {
+		if stdinPiped() { // echo text | hop
+			send(cfg, []string{"-"})
+			return
+		}
 		if guiBuild == "1" || hasDesktop() {
 			tray.Run(cfg, false)
 			return
@@ -77,6 +85,8 @@ func main() {
 		pair(cfg, rest)
 	case "send", "s":
 		send(cfg, rest)
+	case "copy", "c":
+		send(cfg, nil)
 	case "list", "ls", "l":
 		list(cfg)
 	case "get", "g", "paste", "p":
@@ -89,7 +99,7 @@ func main() {
 		watch(cfg)
 	case "open", "ui":
 		need(cfg)
-		check(client.OpenClientWindow(cfg))
+		check(client.OpenClientWindow(cfg, len(rest) > 0 && (rest[0] == "--dock" || rest[0] == "-d")))
 	case "autostart":
 		on := len(rest) == 0 || rest[0] == "on" || rest[0] == "an"
 		check(client.SetAutostart(on))
@@ -99,11 +109,11 @@ func main() {
 	case "update", "upgrade":
 		selfUpdate(len(rest) > 0 && (rest[0] == "--check" || rest[0] == "-c"))
 	case "version", "--version", "-v":
-		fmt.Println("wurmloch", version.Version)
+		fmt.Println("hop", version.Version)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
-		// Allow "wurmloch DATEI" (e.g. from "Senden an" / drag onto the exe).
+		// Allow "hop DATEI" (e.g. from "Senden an" / drag onto the exe).
 		if _, err := os.Stat(cmd); err == nil {
 			send(cfg, args)
 			return
@@ -111,6 +121,15 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Unbekannter Befehl %q\n\n%s", cmd, usage)
 		os.Exit(2)
 	}
+}
+
+// stdinPiped reports whether something is piped into the command (echo x | hop).
+func stdinPiped() bool {
+	if guiBuild == "1" {
+		return false
+	}
+	fi, err := os.Stdin.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice == 0 && (fi.Mode()&os.ModeNamedPipe != 0 || fi.Mode().IsRegular())
 }
 
 func hasDesktop() bool {
@@ -123,7 +142,7 @@ func hasDesktop() bool {
 
 func fail(err error) {
 	if guiBuild == "1" {
-		client.Notify("Wurmloch", err.Error())
+		client.Notify("hop", err.Error())
 	}
 	fmt.Fprintln(os.Stderr, "Fehler:", err)
 	os.Exit(1)
@@ -137,7 +156,7 @@ func check(err error) {
 
 func need(cfg *client.Config) *client.API {
 	if !cfg.Configured() {
-		fail(errors.New("noch nicht eingerichtet – zuerst \"wurmloch setup\" oder \"wurmloch pair LINK\" ausführen"))
+		fail(errors.New("noch nicht eingerichtet – zuerst \"hop setup\" oder \"hop pair LINK\" ausführen"))
 	}
 	return client.NewAPI(cfg)
 }
@@ -162,9 +181,9 @@ func setup(cfg *client.Config) {
 		return
 	}
 	r := bufio.NewReader(os.Stdin)
-	fmt.Println("Wurmloch einrichten. Tipp: einen Kopplungs-Link (wurmloch://pair?...) kannst du direkt als Server einfügen.")
+	fmt.Println("hop einrichten. Tipp: einen Kopplungs-Link (hop://pair?...) kannst du direkt als Server einfügen.")
 	srv := prompt(r, "Server (z.B. https://clip.example.com)", cfg.Server)
-	if strings.HasPrefix(srv, "wurmloch://") {
+	if strings.HasPrefix(srv, "hop://") || strings.HasPrefix(srv, "wurmloch://") {
 		s, k, err := client.ParsePairLink(srv)
 		check(err)
 		cfg.Server, cfg.Key = s, k
@@ -180,7 +199,7 @@ func setup(cfg *client.Config) {
 
 func pair(cfg *client.Config, args []string) {
 	if len(args) == 0 {
-		fail(errors.New("Link fehlt: wurmloch pair \"wurmloch://pair?server=...&key=...\""))
+		fail(errors.New("Link fehlt: hop pair \"hop://pair?server=...&key=...\""))
 	}
 	s, k, err := client.ParsePairLink(args[0])
 	check(err)
@@ -217,6 +236,12 @@ func send(cfg *client.Config, args []string) {
 		_, err = api.SendText(string(b), *ttl)
 		check(err)
 		done("Text gesendet.")
+	case len(files) == 0 && stdinPiped():
+		b, err := io.ReadAll(os.Stdin)
+		check(err)
+		_, err = api.SendText(string(b), *ttl)
+		check(err)
+		done("Text gesendet.")
 	case len(files) == 0:
 		t, err := client.ReadClipboard()
 		check(err)
@@ -246,7 +271,7 @@ func send(cfg *client.Config, args []string) {
 
 func done(msg string) {
 	if guiBuild == "1" {
-		client.Notify("Wurmloch", msg)
+		client.Notify("hop", msg)
 	}
 	fmt.Println(msg)
 }
@@ -327,7 +352,7 @@ func list(cfg *client.Config) {
 	items, err := api.Items()
 	check(err)
 	if len(items) == 0 {
-		fmt.Println("Das Wurmloch ist leer.")
+		fmt.Println("hop ist leer.")
 		return
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
@@ -366,7 +391,7 @@ func get(cfg *client.Config, args []string) {
 	items, err := api.Items()
 	check(err)
 	if len(items) == 0 {
-		fail(errors.New("das Wurmloch ist leer"))
+		fail(errors.New("hop ist leer"))
 	}
 	it, err := resolve(items, fs.Arg(0))
 	check(err)
@@ -475,7 +500,7 @@ func selfUpdate(checkOnly bool) {
 	rel, err := update.Check(ctx)
 	check(err)
 	if rel == nil {
-		done("Wurmloch " + version.Version + " ist aktuell.")
+		done("hop " + version.Version + " ist aktuell.")
 		return
 	}
 	fmt.Printf("Neue Version verfügbar: %s (installiert: %s)\n", rel.Tag, version.Version)
@@ -486,7 +511,7 @@ func selfUpdate(checkOnly bool) {
 	fmt.Fprintln(os.Stderr)
 	check(err)
 	if res == update.Quit {
-		done("Installer gestartet – Wurmloch wird aktualisiert und neu gestartet.")
+		done("Installer gestartet – hop wird aktualisiert und neu gestartet.")
 		return
 	}
 	done("Aktualisiert auf " + rel.Tag + ". Eine laufende Tray-App bitte neu starten.")

@@ -1,4 +1,4 @@
-// Command wurmloch-server runs the Wurmloch clipboard server and manages its users.
+// Command hop-server runs the hop clipboard server and manages its users.
 package main
 
 import (
@@ -15,31 +15,47 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/syncip/wurmloch/internal/server"
-	"github.com/syncip/wurmloch/internal/store"
-	"github.com/syncip/wurmloch/internal/version"
+	"github.com/syncip/hop/internal/server"
+	"github.com/syncip/hop/internal/store"
+	"github.com/syncip/hop/internal/version"
 )
 
-const usage = `Wurmloch-Server – geteilte Zwischenablage für alle deine Geräte
+const usage = `hop-server – geteilte Zwischenablage für alle deine Geräte
 
 Verwendung:
-  wurmloch-server [serve] [Optionen]        Server starten
-  wurmloch-server user add NAME [--admin]   Nutzer anlegen (gibt den Schlüssel aus)
-  wurmloch-server user list                 Nutzer anzeigen
-  wurmloch-server user reset NAME|ID        Neuen Schlüssel erzeugen (alter wird ungültig)
-  wurmloch-server user admin NAME|ID on|off Admin-Recht setzen
-  wurmloch-server user remove NAME|ID       Nutzer samt Inhalten löschen
-  wurmloch-server health                   Prüft, ob der lokale Server antwortet
-  wurmloch-server version
+  hop-server [serve] [Optionen]        Server starten
+  hop-server user add NAME [--admin]   Nutzer anlegen (gibt den Schlüssel aus)
+  hop-server user list                 Nutzer anzeigen
+  hop-server user reset NAME|ID        Neuen Schlüssel erzeugen (alter wird ungültig)
+  hop-server user admin NAME|ID on|off Admin-Recht setzen
+  hop-server user remove NAME|ID       Nutzer samt Inhalten löschen
+  hop-server health                   Prüft, ob der lokale Server antwortet
+  hop-server version
 
 Optionen (alternativ als Umgebungsvariable):
 `
 
+// env reads HOP_<name>, falling back to WURMLOCH_<name> (the name before the rename).
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
 	}
+	if strings.HasPrefix(key, "HOP_") {
+		if v := os.Getenv("WURMLOCH_" + strings.TrimPrefix(key, "HOP_")); v != "" {
+			return v
+		}
+	}
 	return def
+}
+
+// defaultEnvFile prefers /etc/hop/server.env and falls back to the pre-rename location.
+func defaultEnvFile() string {
+	if _, err := os.Stat("/etc/hop/server.env"); err != nil {
+		if _, err := os.Stat("/etc/wurmloch/server.env"); err == nil {
+			return "/etc/wurmloch/server.env"
+		}
+	}
+	return "/etc/hop/server.env"
 }
 
 // loadEnvFile reads KEY=VALUE lines (as written by the install script) into the
@@ -67,21 +83,21 @@ func loadEnvFile(path string) {
 
 func main() {
 	log.SetFlags(log.LstdFlags)
-	loadEnvFile(env("WURMLOCH_ENV_FILE", "/etc/wurmloch/server.env"))
+	loadEnvFile(env("HOP_ENV_FILE", defaultEnvFile()))
 	args := os.Args[1:]
 	cmd := "serve"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
 	}
 
-	fs := flag.NewFlagSet("wurmloch-server", flag.ExitOnError)
-	listen := fs.String("listen", env("WURMLOCH_LISTEN", ":7420"), "Adresse:Port (WURMLOCH_LISTEN)")
-	data := fs.String("data", env("WURMLOCH_DATA", "./wurmloch-data"), "Datenverzeichnis (WURMLOCH_DATA)")
-	public := fs.String("public-url", env("WURMLOCH_PUBLIC_URL", ""), "Öffentliche URL, z.B. https://clip.example.com (WURMLOCH_PUBLIC_URL)")
-	ttl := fs.Duration("ttl", mustDur(env("WURMLOCH_TTL", "24h")), "Standard-Lebensdauer eines Inhalts (WURMLOCH_TTL)")
-	maxTTL := fs.Duration("max-ttl", mustDur(env("WURMLOCH_MAX_TTL", "0")), "Maximale Lebensdauer, 0 = unbegrenzt/„nie löschen“ erlaubt (WURMLOCH_MAX_TTL)")
-	maxFile := fs.Int64("max-file-mb", mustInt(env("WURMLOCH_MAX_FILE_MB", "500")), "Maximale Dateigröße in MB (WURMLOCH_MAX_FILE_MB)")
-	maxItems := fs.Int("max-items", int(mustInt(env("WURMLOCH_MAX_ITEMS", "300"))), "Maximale Anzahl Inhalte pro Nutzer (WURMLOCH_MAX_ITEMS)")
+	fs := flag.NewFlagSet("hop-server", flag.ExitOnError)
+	listen := fs.String("listen", env("HOP_LISTEN", ":7420"), "Adresse:Port (HOP_LISTEN)")
+	data := fs.String("data", env("HOP_DATA", "./hop-data"), "Datenverzeichnis (HOP_DATA)")
+	public := fs.String("public-url", env("HOP_PUBLIC_URL", ""), "Öffentliche URL, z.B. https://clip.example.com (HOP_PUBLIC_URL)")
+	ttl := fs.Duration("ttl", mustDur(env("HOP_TTL", "24h")), "Standard-Lebensdauer eines Inhalts (HOP_TTL)")
+	maxTTL := fs.Duration("max-ttl", mustDur(env("HOP_MAX_TTL", "0")), "Maximale Lebensdauer, 0 = unbegrenzt/„nie löschen“ erlaubt (HOP_MAX_TTL)")
+	maxFile := fs.Int64("max-file-mb", mustInt(env("HOP_MAX_FILE_MB", "500")), "Maximale Dateigröße in MB (HOP_MAX_FILE_MB)")
+	maxItems := fs.Int("max-items", int(mustInt(env("HOP_MAX_ITEMS", "300"))), "Maximale Anzahl Inhalte pro Nutzer (HOP_MAX_ITEMS)")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, usage)
 		fs.PrintDefaults()
@@ -131,7 +147,7 @@ func main() {
 		}
 		fmt.Println("ok")
 	case "version", "--version", "-v":
-		fmt.Println("wurmloch-server", version.Version)
+		fmt.Println("hop-server", version.Version)
 	case "help", "-h", "--help":
 		fs.Usage()
 	default:

@@ -84,7 +84,7 @@ object Clip {
     /** Text we put into the clipboard ourselves – never sent back. */
     @Volatile var lastWritten: String? = null
 
-    fun write(context: Context, text: String, label: String = "Wurmloch") {
+    fun write(context: Context, text: String, label: String = "hop") {
         lastWritten = text
         val cm = context.getSystemService(ClipboardManager::class.java)
         cm.setPrimaryClip(ClipData.newPlainText(label, text))

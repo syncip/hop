@@ -2,6 +2,7 @@ package client
 
 import (
 	"fmt"
+	"github.com/syncip/hop/internal/popup"
 	"net/url"
 	"os"
 	"os/exec"
@@ -22,12 +23,15 @@ func OpenURL(u string) error {
 	}
 }
 
-// Size of the compact app window (in device-independent pixels).
-const appW, appH = 440, 720
+// Window sizes (device-independent pixels): docked = only the items, full = everything.
+const (
+	dockW, dockH = 430, 470
+	fullW, fullH = 440, 720
+)
 
 // OpenAppWindow opens a URL as a small standalone app window (Edge/Chrome --app)
 // in the lower right corner, falling back to the default browser.
-func OpenAppWindow(u string) error {
+func OpenAppWindow(u string, appW, appH int) error {
 	var browsers []string
 	switch runtime.GOOS {
 	case "windows":
@@ -52,7 +56,7 @@ func OpenAppWindow(u string) error {
 		// A separate profile keeps the window small and independent of the normal browser
 		// (otherwise --window-size is ignored when the browser is already running).
 		if dir, err := os.UserCacheDir(); err == nil {
-			args = append(args, "--user-data-dir="+filepath.Join(dir, "Wurmloch", "window"))
+			args = append(args, "--user-data-dir="+filepath.Join(dir, "hop", "window"))
 		}
 		if x, y, ok := cornerPosition(appW, appH); ok {
 			args = append(args, fmt.Sprintf("--window-position=%d,%d", x, y))
@@ -62,15 +66,22 @@ func OpenAppWindow(u string) error {
 	return OpenURL(u)
 }
 
-// OpenClientWindow opens the Wurmloch web UI for this client. The window uses
-// the client's own device id, so it counts as the same device.
-func OpenClientWindow(c *Config) error {
+// OpenClientWindow opens the hop web UI for this client. The window uses the
+// client's own device id, so it counts as the same device. dock = compact view
+// with just the items and the online count.
+func OpenClientWindow(c *Config, dock bool) error {
 	q := url.Values{}
 	q.Set("key", c.Key)
 	q.Set("device", c.DeviceID)
 	q.Set("name", c.DeviceName)
 	q.Set("platform", runtime.GOOS)
-	return OpenAppWindow(c.Server + "/#" + q.Encode())
+	w, h := fullW, fullH
+	q.Set("dock", "0")
+	if dock {
+		q.Set("dock", "1")
+		w, h = dockW, dockH
+	}
+	return OpenAppWindow(c.Server+"/#"+q.Encode(), w, h)
 }
 
 // RevealFile shows a file in the file manager.
@@ -92,7 +103,7 @@ func Notify(title, msg string) {
 		notifyWindows(title, msg)
 	case "linux":
 		if p, err := exec.LookPath("notify-send"); err == nil {
-			_ = exec.Command(p, "-a", "Wurmloch", "-i", "edit-paste", title, msg).Start()
+			_ = exec.Command(p, "-a", "hop", "-i", "edit-paste", title, msg).Start()
 		}
 	}
 }
@@ -102,11 +113,14 @@ func Notify(title, msg string) {
 func NotifyClip(title, msg string) {
 	switch runtime.GOOS {
 	case "windows":
-		notifyWindowsOpts(title, msg, true)
+		// own small popup window (no PowerShell, no entry in the notification center)
+		if !popup.Show(title, msg) {
+			notifyWindowsOpts(title, msg, true)
+		}
 	case "linux":
 		if p, err := exec.LookPath("notify-send"); err == nil {
-			_ = exec.Command(p, "-a", "Wurmloch", "-i", "edit-paste", "-t", "3000", "-u", "low",
-				"-h", "string:x-canonical-private-synchronous:wurmloch-clip", "-h", "int:transient:1", title, msg).Start()
+			_ = exec.Command(p, "-a", "hop", "-i", "edit-paste", "-t", "3000", "-u", "low",
+				"-h", "string:x-canonical-private-synchronous:hop-clip", "-h", "int:transient:1", title, msg).Start()
 		}
 	}
 }
@@ -126,7 +140,7 @@ func notifyWindowsOpts(title, msg string, clip bool) {
 	audio, extra := "", ""
 	if clip {
 		audio = "<audio silent='true'/>"
-		extra = "$n.Tag = 'clip'; $n.Group = 'wurmloch'; $n.ExpirationTime = [DateTimeOffset]::Now.AddSeconds(30)\n"
+		extra = "$n.Tag = 'clip'; $n.Group = 'hop'; $n.ExpirationTime = [DateTimeOffset]::Now.AddSeconds(30)\n"
 	}
 	ps := fmt.Sprintf(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null

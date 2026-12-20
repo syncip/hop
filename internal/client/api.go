@@ -100,7 +100,7 @@ func (a *API) req(ctx context.Context, method, path string, body io.Reader) (*ht
 	r.Header.Set("X-Device-Id", a.Cfg.DeviceID)
 	r.Header.Set("X-Device-Name", url.QueryEscape(a.Cfg.DeviceName))
 	r.Header.Set("X-Device-Platform", a.Platform)
-	r.Header.Set("User-Agent", "wurmloch-client")
+	r.Header.Set("User-Agent", "hop-client")
 	return r, nil
 }
 

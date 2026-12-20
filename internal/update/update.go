@@ -1,4 +1,4 @@
-// Package update checks GitHub Releases for newer Wurmloch versions and installs them.
+// Package update checks GitHub Releases for newer hop versions and installs them.
 package update
 
 import (
@@ -22,10 +22,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/syncip/wurmloch/internal/version"
+	"github.com/syncip/hop/internal/version"
 )
 
-const Repo = "syncip/wurmloch"
+const Repo = "syncip/hop"
 
 // ReleasePage is shown to users when an update cannot be installed automatically.
 const ReleasePage = "https://github.com/" + Repo + "/releases/latest"
@@ -101,7 +101,7 @@ var hc = &http.Client{Timeout: 30 * time.Second}
 func Latest(ctx context.Context) (*Release, error) {
 	req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/"+Repo+"/releases/latest", nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "wurmloch-updater")
+	req.Header.Set("User-Agent", "hop-updater")
 	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("Update-Prüfung fehlgeschlagen: %w", err)
@@ -145,7 +145,7 @@ func exePath() (string, error) {
 	return exe, nil
 }
 
-// InstalledWithSetup reports whether the Windows client was installed by Wurmloch-Setup.exe.
+// InstalledWithSetup reports whether the Windows client was installed by hop-setup.exe (or the former Wurmloch-Setup.exe).
 func InstalledWithSetup() bool {
 	exe, err := exePath()
 	if err != nil || runtime.GOOS != "windows" {
@@ -159,14 +159,14 @@ func archiveName() (string, error) {
 	switch runtime.GOOS {
 	case "windows":
 		if runtime.GOARCH == "amd64" {
-			return "wurmloch_windows_amd64.zip", nil
+			return "hop_windows_amd64.zip", nil
 		}
 	case "linux":
 		arch := runtime.GOARCH
 		if arch == "arm" {
 			arch = "armv7"
 		}
-		return "wurmloch_linux_" + arch + ".tar.gz", nil
+		return "hop_linux_" + arch + ".tar.gz", nil
 	}
 	return "", fmt.Errorf("automatische Updates werden auf %s/%s nicht unterstützt", runtime.GOOS, runtime.GOARCH)
 }
@@ -182,7 +182,7 @@ func download(ctx context.Context, r *Release, name, dir string, progress func(g
 		return "", err
 	}
 	req, _ := http.NewRequestWithContext(ctx, "GET", a.URL, nil)
-	req.Header.Set("User-Agent", "wurmloch-updater")
+	req.Header.Set("User-Agent", "hop-updater")
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
 		return "", err
@@ -236,7 +236,7 @@ func checksum(ctx context.Context, r *Release, name string) (string, error) {
 		return "", errors.New("Release enthält keine Prüfsummen (SHA256SUMS.txt)")
 	}
 	req, _ := http.NewRequestWithContext(ctx, "GET", a.URL, nil)
-	req.Header.Set("User-Agent", "wurmloch-updater")
+	req.Header.Set("User-Agent", "hop-updater")
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		return "", err
@@ -264,12 +264,12 @@ const (
 
 // Install downloads the release and installs it for the running binary.
 func Install(ctx context.Context, r *Release, progress func(got, total int64)) (Result, error) {
-	tmp, err := os.MkdirTemp("", "wurmloch-update-")
+	tmp, err := os.MkdirTemp("", "hop-update-")
 	if err != nil {
 		return 0, err
 	}
 	if InstalledWithSetup() {
-		setup, err := download(ctx, r, "Wurmloch-Setup.exe", tmp, progress)
+		setup, err := download(ctx, r, "hop-setup.exe", tmp, progress)
 		if err != nil {
 			return 0, err
 		}
@@ -301,21 +301,54 @@ func Install(ctx context.Context, r *Release, progress func(got, total int64)) (
 	if err != nil {
 		return 0, err
 	}
-	// Replace the running binary and its siblings (Windows: wurmloch.exe + wurmloch-cli.exe).
-	for base, src := range files {
-		dst := filepath.Join(dir, base)
-		if base == "wurmloch" {
-			dst = exe // Linux: whatever the binary is called
+	// Windows: hop.exe + hop-cli.exe next to each other. Clients from before the rename
+	// were called wurmloch.exe / wurmloch-cli.exe: install the new names and move the
+	// old files aside (*.old, removed on the next start).
+	if runtime.GOOS == "windows" {
+		for base, src := range files {
+			if err := replace(src, filepath.Join(dir, base)); err != nil {
+				return 0, err
+			}
 		}
-		if err := replace(src, dst); err != nil {
+		for _, old := range []string{"wurmloch.exe", "wurmloch-cli.exe"} {
+			p := filepath.Join(dir, old)
+			if _, err := os.Stat(p); err == nil {
+				_ = os.Remove(p + ".old")
+				_ = os.Rename(p, p+".old")
+			}
+		}
+		relaunchPath = filepath.Join(dir, "hop.exe")
+		if strings.Contains(strings.ToLower(filepath.Base(exe)), "-cli") {
+			relaunchPath = filepath.Join(dir, "hop-cli.exe")
+		}
+		return Restart, nil
+	}
+	// Linux: replace the running binary, whatever it is called. A binary still called
+	// "wurmloch" becomes "hop", with a "wurmloch" symlink so old shortcuts keep working.
+	for _, src := range files {
+		if filepath.Base(exe) == "wurmloch" {
+			dst := filepath.Join(dir, "hop")
+			if err := replace(src, dst); err != nil {
+				return 0, err
+			}
+			_ = os.Remove(exe + ".old")
+			if err := os.Rename(exe, exe+".old"); err == nil {
+				_ = os.Symlink("hop", exe)
+			}
+			relaunchPath = dst
+		} else if err := replace(src, exe); err != nil {
 			return 0, err
 		}
+		break
 	}
 	return Restart, nil
 }
 
+// relaunchPath is the executable to start after an update, if it changed its name.
+var relaunchPath string
+
 func checkWritable(dir string) error {
-	f, err := os.CreateTemp(dir, ".wurmloch-write-test-")
+	f, err := os.CreateTemp(dir, ".hop-write-test-")
 	if err != nil {
 		return err
 	}
@@ -326,7 +359,7 @@ func checkWritable(dir string) error {
 
 func extract(arc, dir string) (map[string]string, error) {
 	out := map[string]string{}
-	want := map[string]bool{"wurmloch": true, "wurmloch.exe": true, "wurmloch-cli.exe": true}
+	want := map[string]bool{"hop": true, "hop.exe": true, "hop-cli.exe": true, "hop.com": true}
 	write := func(name string, r io.Reader, mode os.FileMode) error {
 		base := filepath.Base(name)
 		if !want[base] {
@@ -447,6 +480,9 @@ func Relaunch(args ...string) error {
 	exe, err := exePath()
 	if err != nil {
 		return err
+	}
+	if relaunchPath != "" {
+		exe = relaunchPath
 	}
 	cmd := exec.Command(exe, args...)
 	detach(cmd)

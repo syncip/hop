@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Wurmloch</title>
+<title>hop</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
@@ -15,7 +15,7 @@
 <section id="login" class="login" hidden>
   <div class="login-card">
     <img src="icon.svg" alt="" class="logo-big">
-    <h1>Wurmloch</h1>
+    <h1>hop</h1>
     <p class="muted">Eine Zwischenablage für alle deine Geräte.</p>
     <form id="login-form">
       <label>Schlüssel
@@ -32,10 +32,11 @@
 
 <section id="app" hidden>
   <header class="topbar">
-    <div class="brand"><img src="icon.svg" alt="" class="logo"> Wurmloch</div>
+    <div class="brand"><img src="icon.svg" alt="" class="logo"> hop</div>
     <div class="top-right">
       <button id="live" class="live" title="Verbundene Geräte anzeigen">offline</button>
       <span id="whoami" class="muted small"></span>
+      <button id="dock-toggle" class="ib" title="Kompakte Ansicht"></button>
     </div>
   </header>
 
@@ -69,6 +70,8 @@
           <option value="text">Texte</option>
           <option value="file">Dateien</option>
           <option value="image">Bilder</option>
+          <option value="media">Audio &amp; Video</option>
+          <option value="link">Links</option>
           <option value="shared">Öffentlich geteilt</option>
         </select>
       </div>
@@ -77,7 +80,7 @@
         <button id="clear" class="ghost small danger">Alles löschen</button>
       </div>
       <ul id="items" class="items"></ul>
-      <p id="items-empty" class="empty">Noch nichts im Wurmloch. Kopiere etwas auf einem deiner Geräte oder sende es hier.</p>
+      <p id="items-empty" class="empty">Noch nichts in hop. Kopiere etwas auf einem deiner Geräte oder sende es hier.</p>
       <p id="items-nomatch" class="empty" hidden>Keine Treffer.</p>
     </section>
 
@@ -89,7 +92,7 @@
       <div class="pair">
         <div>
           <h3>Handy verbinden</h3>
-          <p class="muted">In der Wurmloch-App auf „QR-Code scannen“ tippen.</p>
+          <p class="muted">In der hop-App auf „QR-Code scannen“ tippen.</p>
           <img id="qr" alt="QR-Code zum Verbinden" class="qr">
         </div>
         <div>
@@ -98,14 +101,14 @@
           <div class="copyline"><code id="pair-server"></code><button class="ghost small" data-copy="pair-server">Kopieren</button></div>
           <p class="muted small">Schlüssel – wie ein Passwort behandeln</p>
           <div class="copyline"><code id="pair-key" class="secret"></code><button class="ghost small" data-copy="pair-key">Kopieren</button></div>
-          <p class="muted small">Kopplungs-Link (für Desktop-Client: <code>wurmloch pair &lt;Link&gt;</code>)</p>
+          <p class="muted small">Kopplungs-Link (für Desktop-Client: <code>hop pair &lt;Link&gt;</code>)</p>
           <div class="copyline"><code id="pair-link" class="secret"></code><button class="ghost small" data-copy="pair-link">Kopieren</button></div>
           <h3>Clients installieren</h3>
           <p class="small">Linux (Debian/Ubuntu):</p>
-          <pre>curl -fsSL https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-client.sh | bash</pre>
+          <pre>curl -fsSL https://raw.githubusercontent.com/syncip/hop/main/scripts/install-client.sh | bash</pre>
           <p class="small">Windows (PowerShell):</p>
-          <pre>irm https://raw.githubusercontent.com/syncip/wurmloch/main/scripts/install-client.ps1 | iex</pre>
-          <p class="small">Android, Windows-Installer &amp; portable Version: <a href="https://github.com/syncip/wurmloch/releases/latest" target="_blank" rel="noopener">GitHub Releases</a></p>
+          <pre>irm https://raw.githubusercontent.com/syncip/hop/main/scripts/install-client.ps1 | iex</pre>
+          <p class="small">Android, Windows-Installer &amp; portable Version: <a href="https://github.com/syncip/hop/releases/latest" target="_blank" rel="noopener">GitHub Releases</a></p>
         </div>
       </div>
     </section>

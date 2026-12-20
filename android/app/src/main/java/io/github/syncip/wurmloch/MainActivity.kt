@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(i: Intent?) {
         val data = i?.data ?: return
-        if (data.scheme == "wurmloch" && vm.applyPairLink(data.toString())) {
+        if ((data.scheme == "hop" || data.scheme == "wurmloch") && vm.applyPairLink(data.toString())) {
             vm.message = "Kopplungs-Link übernommen – bitte auf „Verbinden“ tippen"
             if (vm.configured) vm.disconnectForRepair()
         }
@@ -157,7 +157,7 @@ fun UpdateDialog(vm: MainViewModel, u: AppUpdate) {
 fun SetupScreen(vm: MainViewModel) {
     val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
         val txt = r.contents ?: return@rememberLauncherForActivityResult
-        if (vm.applyPairLink(txt)) vm.connect() else vm.message = "Kein Wurmloch-QR-Code"
+        if (vm.applyPairLink(txt)) vm.connect() else vm.message = "Kein hop-QR-Code"
     }
     var showKey by remember { mutableStateOf(false) }
     Column(
@@ -167,12 +167,12 @@ fun SetupScreen(vm: MainViewModel) {
     ) {
         Logo(72)
         Spacer(Modifier.height(12.dp))
-        Text("Wurmloch", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("hop", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text("Eine Zwischenablage für alle deine Geräte", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(28.dp))
         Button(
             onClick = {
-                scan.launch(ScanOptions().setPrompt("QR-Code aus der Wurmloch-Weboberfläche scannen").setBeepEnabled(false).setOrientationLocked(false))
+                scan.launch(ScanOptions().setPrompt("QR-Code aus der hop-Weboberfläche scannen").setBeepEnabled(false).setOrientationLocked(false))
             },
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
@@ -236,7 +236,7 @@ fun MainScreen(vm: MainViewModel) {
                     Logo(30)
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text("Wurmloch", fontWeight = FontWeight.Bold)
+                        Text("hop", fontWeight = FontWeight.Bold)
                         Text(
                             if (vm.online) "verbunden · ${vm.userName}" else (vm.connError ?: "offline"),
                             style = MaterialTheme.typography.labelSmall,
@@ -294,7 +294,7 @@ fun ItemList(vm: MainViewModel) {
     val ctx = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
     if (vm.items.isEmpty()) {
-        Empty("Noch nichts im Wurmloch.\nTeile etwas aus einer App oder kopiere es auf einem anderen Gerät.")
+        Empty("Noch nichts in hop.\nTeile etwas aus einer App oder kopiere es auf einem anderen Gerät.")
         return
     }
     val listState = rememberLazyListState()
@@ -306,7 +306,7 @@ fun ItemList(vm: MainViewModel) {
                 item, self = item.deviceId == vm.prefs.deviceId, api = vm.api, mask = vm.maskSecrets,
                 onCopy = { vm.copy(item) },
                 onDownload = { ctx.download(vm.api, item) },
-                onShare = {
+                onShareApp = {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         if (item.isText) {
                             type = "text/plain"; putExtra(Intent.EXTRA_TEXT, item.text)
@@ -316,6 +316,9 @@ fun ItemList(vm: MainViewModel) {
                     }
                     ctx.startActivity(Intent.createChooser(send, "Teilen"))
                 },
+                onPublicLink = { vm.copyPublicLink(item) },
+                onUnshare = { vm.unshare(item) },
+                onEdit = { v -> if (item.isText) vm.editText(item, v) else vm.renameFile(item, v) },
                 onDelete = { vm.delete(item) },
             )
         }
@@ -337,25 +340,34 @@ fun ItemList(vm: MainViewModel) {
 }
 
 @Composable
-fun ItemCard(item: Item, self: Boolean, api: Api, mask: Boolean, onCopy: () -> Unit, onDownload: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+fun ItemCard(
+    item: Item, self: Boolean, api: Api, mask: Boolean,
+    onCopy: () -> Unit, onDownload: () -> Unit, onShareApp: () -> Unit, onPublicLink: () -> Unit,
+    onUnshare: () -> Unit, onEdit: (String) -> Unit, onDelete: () -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     var revealed by remember(item.id) { mutableStateOf(false) }
     var viewer by remember { mutableStateOf(false) }
+    var player by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var shareMenu by remember { mutableStateOf(false) }
     val canPreview = Previews.canPreview(item)
     val hidden = mask && !revealed && item.isText && looksLikeSecret(item.text)
     if (viewer) ImageViewer(api, item, onDownload = onDownload, onClose = { viewer = false })
+    if (player) MediaPlayerDialog(api, item, onClose = { player = false })
+    if (editing) EditItemDialog(item, onDismiss = { editing = false }, onSave = { onEdit(it); editing = false })
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.padding(start = 12.dp, top = 12.dp, end = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
             Box(
-                Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(enabled = item.isVideo || item.isAudio || canPreview) { if (canPreview) viewer = true else player = true },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     when {
                         item.isText -> Icons.Default.Notes
                         item.mime.startsWith("image/") -> Icons.Default.Image
-                        item.mime.startsWith("video/") -> Icons.Default.Movie
-                        item.mime.startsWith("audio/") -> Icons.Default.MusicNote
+                        item.isVideo || item.isAudio -> Icons.Default.PlayArrow
                         item.mime == "application/pdf" -> Icons.Default.PictureAsPdf
                         else -> Icons.Default.Description
                     },
@@ -370,32 +382,65 @@ fun ItemCard(item: Item, self: Boolean, api: Api, mask: Boolean, onCopy: () -> U
                         TextButton(onClick = { revealed = true }) { Text("anzeigen") }
                     }
                 } else if (item.isText) {
+                    val links = remember(item.text) { findLinks(item.text) }
+                    val linkColor = MaterialTheme.colorScheme.primary
                     Text(
-                        item.text, maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
+                        remember(item.text, linkColor) { linkified(item.text, linkColor) },
+                        maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable { expanded = !expanded },
                     )
+                    links.firstOrNull()?.let { LinkPreviewCard(api, it.url) }
                 } else {
                     Text(item.fileName, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (canPreview) ImagePreview(api, item, onOpen = { viewer = true })
+                    when {
+                        canPreview -> ImagePreview(api, item, onOpen = { viewer = true })
+                        item.isVideo -> VideoThumb(api, item, onPlay = { player = true })
+                        item.isAudio -> FilledTonalButton(onClick = { player = true }, modifier = Modifier.padding(top = 6.dp)) {
+                            Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Abspielen")
+                        }
+                    }
                 }
                 Text(
                     listOf(
                         ago(item.created),
                         if (self) "von diesem Gerät" else if (item.deviceName.isNotBlank()) "von ${item.deviceName}" else null,
                         if (item.isText) "${item.text.length} Zeichen" else humanSize(item.size),
+                        if (item.edited) "bearbeitet" else null,
                         left(item.expires),
+                        if (item.shareUrl.isNotBlank()) "öffentlich" else null,
                     ).filterNotNull().joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-                Row(Modifier.padding(top = 4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    val tint = MaterialTheme.colorScheme.onSurfaceVariant
                     if (item.isText) {
-                        TextButton(onClick = onCopy) { Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Kopieren") }
+                        IconButton(onClick = onCopy) { Icon(Icons.Default.ContentCopy, "Kopieren", Modifier.size(20.dp), tint = tint) }
                     } else {
-                        TextButton(onClick = onDownload) { Icon(Icons.Default.Download, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Laden") }
+                        IconButton(onClick = onDownload) { Icon(Icons.Default.Download, "Herunterladen", Modifier.size(20.dp), tint = tint) }
                     }
-                    IconButton(onClick = onShare) { Icon(Icons.Default.Share, "Teilen", Modifier.size(20.dp)) }
-                    IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Löschen", Modifier.size(20.dp)) }
+                    Box {
+                        IconButton(onClick = { shareMenu = true }) {
+                            Icon(Icons.Default.Share, "Teilen", Modifier.size(20.dp),
+                                tint = if (item.shareUrl.isNotBlank()) MaterialTheme.colorScheme.primary else tint)
+                        }
+                        DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false }) {
+                            DropdownMenuItem(text = { Text("Mit App teilen …") }, leadingIcon = { Icon(Icons.Default.Share, null) },
+                                onClick = { shareMenu = false; onShareApp() })
+                            DropdownMenuItem(
+                                text = { Text(if (item.shareUrl.isBlank()) "Öffentlichen Link erstellen" else "Öffentlichen Link kopieren") },
+                                leadingIcon = { Icon(Icons.Default.Link, null) },
+                                onClick = { shareMenu = false; onPublicLink() })
+                            if (item.shareUrl.isNotBlank()) {
+                                DropdownMenuItem(text = { Text("Link deaktivieren") }, leadingIcon = { Icon(Icons.Default.LinkOff, null) },
+                                    onClick = { shareMenu = false; onUnshare() })
+                            }
+                        }
+                    }
+                    IconButton(onClick = { if (hidden) revealed = true; editing = true }) {
+                        Icon(Icons.Default.Edit, if (item.isText) "Bearbeiten" else "Umbenennen", Modifier.size(20.dp), tint = tint)
+                    }
+                    IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Löschen", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error) }
                 }
             }
         }
@@ -488,7 +533,7 @@ fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 }
                 Text(
                     "Tipp: Die Kachel „Zwischenablage senden“ in den Schnelleinstellungen hinzufügen. " +
-                        "Aus jeder App: Teilen → „Ins Wurmloch“.",
+                        "Aus jeder App: Teilen → „An hop senden“.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 SwitchRow("Mögliche Passwörter verdecken", "Texte, die wie Passwörter oder Schlüssel aussehen, als •••• anzeigen", mask) {

@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Wurmloch"
+rootProject.name = "hop"
 include(":app")

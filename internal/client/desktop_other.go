@@ -19,7 +19,17 @@ func autostartFile() string {
 		home, _ := os.UserHomeDir()
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "autostart", "wurmloch.desktop")
+	return filepath.Join(dir, "autostart", "hop.desktop")
+}
+
+// MigrateLegacy moves the autostart entry of the former "Wurmloch" client to hop.
+func MigrateLegacy() {
+	dir := filepath.Dir(autostartFile())
+	old := filepath.Join(dir, "wurmloch.desktop")
+	if _, err := os.Stat(old); err == nil {
+		_ = os.Remove(old)
+		_ = SetAutostart(true)
+	}
 }
 
 func AutostartEnabled() bool {
@@ -45,10 +55,10 @@ func SetAutostart(on bool) error {
 	}
 	content := fmt.Sprintf(`[Desktop Entry]
 Type=Application
-Name=Wurmloch
+Name=hop
 Comment=Geteilte Zwischenablage
 Exec=%s tray
-Icon=wurmloch
+Icon=hop
 Terminal=false
 X-GNOME-Autostart-enabled=true
 `, exe)

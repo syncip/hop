@@ -1,4 +1,4 @@
-// genicon renders the Wurmloch logo as PNG and ICO files (run: go run ./tools/genicon).
+// genicon renders the hop logo as PNG and ICO files (run: go run ./tools/genicon).
 package main
 
 import (
@@ -125,7 +125,7 @@ func main() {
 	write("internal/tray/icon_off.png", pngBytes(render(64, true)))
 	write("internal/tray/icon.ico", ico([]int{16, 24, 32, 48}, false))
 	write("internal/tray/icon_off.ico", ico([]int{16, 24, 32, 48}, true))
-	write("packaging/icons/wurmloch.ico", ico([]int{16, 24, 32, 48, 64, 128, 256}, false))
-	write("packaging/icons/wurmloch-256.png", pngBytes(render(256, false)))
-	write("packaging/icons/wurmloch-512.png", pngBytes(render(512, false)))
+	write("packaging/icons/hop.ico", ico([]int{16, 24, 32, 48, 64, 128, 256}, false))
+	write("packaging/icons/hop-256.png", pngBytes(render(256, false)))
+	write("packaging/icons/hop-512.png", pngBytes(render(512, false)))
 }

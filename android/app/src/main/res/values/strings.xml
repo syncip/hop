@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Wurmloch</string>
-    <string name="share_label">Ins Wurmloch</string>
+    <string name="app_name">hop</string>
+    <string name="share_label">An hop senden</string>
     <string name="tile_label">Zwischenablage senden</string>
 </resources>

@@ -1,6 +1,6 @@
 // Package hotkey registers system-wide keyboard shortcuts (Windows only;
 // on other systems Supported() is false and bind your desktop's shortcut
-// settings to the wurmloch CLI instead).
+// settings to the hop CLI instead).
 package hotkey
 
 import (

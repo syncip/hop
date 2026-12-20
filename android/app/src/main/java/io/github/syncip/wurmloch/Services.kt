@@ -35,7 +35,7 @@ class WurmlochApp : Application() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_SYNC, "Hintergrund-Verbindung", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "Hält die Verbindung zum Wurmloch offen"
+            description = "Hält die Verbindung zu hop offen"
             setShowBadge(false)
         })
         nm.createNotificationChannel(NotificationChannel(CH_INCOMING, "Empfangene Inhalte", NotificationManager.IMPORTANCE_DEFAULT).apply {
@@ -51,10 +51,10 @@ fun Context.download(api: Api, item: Item) {
     val dm = getSystemService(DownloadManager::class.java)
     val req = DownloadManager.Request(Uri.parse(api.absolute(item.downloadUrl)))
         .setTitle(item.fileName)
-        .setDescription("Aus dem Wurmloch")
+        .setDescription("Aus hop")
         .setMimeType(item.mime)
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Wurmloch/" + item.fileName)
+        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "hop/" + item.fileName)
     dm.enqueue(req)
     toast("Download gestartet: ${item.fileName}")
 }
@@ -114,7 +114,7 @@ class SyncService : Service() {
         val open = PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CH_INCOMING)
             .setSmallIcon(R.drawable.ic_stat_wurmloch)
-            .setContentTitle("Wurmloch ${u.tag} ist verfügbar")
+            .setContentTitle("hop ${u.tag} ist verfügbar")
             .setContentText("Tippen, um zu aktualisieren")
             .setContentIntent(open)
             .setAutoCancel(true)
@@ -145,7 +145,7 @@ class SyncService : Service() {
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CH_INCOMING)
             .setSmallIcon(R.drawable.ic_stat_wurmloch)
-            .setContentTitle("Datei im Wurmloch: ${item.fileName}")
+            .setContentTitle("Datei in hop: ${item.fileName}")
             .setContentText("von ${item.deviceName} · ${humanSize(item.size)}")
             .setContentIntent(open)
             .setAutoCancel(true)
@@ -165,7 +165,7 @@ class SyncService : Service() {
         )
         return NotificationCompat.Builder(this, CH_SYNC)
             .setSmallIcon(R.drawable.ic_stat_wurmloch)
-            .setContentTitle("Wurmloch")
+            .setContentTitle("hop")
             .setContentText(text)
             .setOngoing(true)
             .setSilent(true)

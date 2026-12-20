@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/syncip/wurmloch/internal/store"
+	"github.com/syncip/hop/internal/store"
 )
 
 func TestShareLink(t *testing.T) {

@@ -84,8 +84,13 @@ data class Item(
     val deviceId: String,
     val deviceName: String,
     val downloadUrl: String,
+    val shareUrl: String = "",
+    val never: Boolean = false,
+    val edited: Boolean = false,
 ) {
     val isText get() = kind == "text"
+    val isVideo get() = !isText && mime.startsWith("video/")
+    val isAudio get() = !isText && mime.startsWith("audio/")
 
     companion object {
         fun from(o: JSONObject) = Item(
@@ -100,6 +105,9 @@ data class Item(
             deviceId = o.optString("device_id"),
             deviceName = o.optString("device_name"),
             downloadUrl = o.optString("download_url"),
+            shareUrl = o.optString("share_url"),
+            never = o.optBoolean("never"),
+            edited = o.optString("edited").isNotBlank(),
         )
     }
 }
@@ -150,10 +158,10 @@ class Api(private val context: Context, val prefs: Prefs = Prefs(context)) {
             return u.toString().trimEnd('/')
         }
 
-        /** Parses wurmloch://pair?server=...&key=... */
+        /** Parses hop://pair?server=...&key=... (and the older wurmloch://pair links) */
         fun parsePairLink(link: String): Pair<String, String>? {
             val uri = Uri.parse(link.trim())
-            if (uri.scheme != "wurmloch") return null
+            if (uri.scheme != "hop" && uri.scheme != "wurmloch") return null
             val server = uri.getQueryParameter("server") ?: return null
             val key = uri.getQueryParameter("key") ?: return null
             return normalizeServer(server) to key.trim().lowercase()
@@ -239,6 +247,22 @@ class Api(private val context: Context, val prefs: Prefs = Prefs(context)) {
         val path = "/api/v1/items/file?name=" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
         return Item.from(JSONObject(exec(req(path).post(body).build())))
     }
+
+    /** PATCH an item: {"text"}, {"file_name"} or {"ttl"}. */
+    suspend fun updateItem(id: String, change: JSONObject): Item =
+        Item.from(JSONObject(exec(req("/api/v1/items/$id").patch(change.toString().toRequestBody(JSON)).build())))
+
+    suspend fun share(id: String): Item =
+        Item.from(JSONObject(exec(req("/api/v1/items/$id/share").post("".toRequestBody(JSON)).build())))
+
+    suspend fun unshare(id: String): Item =
+        Item.from(JSONObject(exec(req("/api/v1/items/$id/share").delete().build())))
+
+    /** Title/image of a web page, fetched by the server; null if there is none. */
+    suspend fun preview(url: String): LinkPreview? = runCatching {
+        val o = JSONObject(exec(req("/api/v1/preview?url=" + enc(url)).get().build()))
+        LinkPreview(url, o.optString("title"), o.optString("image"), o.optString("site"), o.optString("kind") == "video")
+    }.getOrNull()
 
     suspend fun delete(id: String) {
         exec(req("/api/v1/items/$id").delete().build())

@@ -1,4 +1,4 @@
-module github.com/syncip/wurmloch
+module github.com/syncip/hop
 
 go 1.26.0
 

@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/syncip/wurmloch/internal/store"
+	"github.com/syncip/hop/internal/store"
 )
 
-// The control socket lets the server's own CLI (`wurmloch-server user ...`) manage users
+// The control socket lets the server's own CLI (`hop-server user ...`) manage users
 // while the server runs. Access is protected by the file permissions of the data directory.
 
 func ControlSocketPath(dataDir string) string { return filepath.Join(dataDir, "control.sock") }
@@ -155,7 +155,7 @@ func (c *ControlClient) do(method, path string, body any, out any) error {
 		b, _ := json.Marshal(body)
 		rd = strings.NewReader(string(b))
 	}
-	req, _ := http.NewRequest(method, "http://wurmloch"+path, rd)
+	req, _ := http.NewRequest(method, "http://hop"+path, rd)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return err

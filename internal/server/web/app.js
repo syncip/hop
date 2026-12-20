@@ -1,5 +1,5 @@
 "use strict";
-// Wurmloch web UI – plain JS, no build step.
+// hop web UI – plain JS, no build step.
 
 const $ = (id) => document.getElementById(id);
 const LS = { key: "wl.key", device: "wl.device", name: "wl.name", platform: "wl.platform" };
@@ -37,7 +37,9 @@ const state = {
   wsRetry: 0,
   newIds: new Set(),
   revealed: new Set(),
+  editing: null, // {id, draft} while a text is being edited
   mask: localStorage.getItem("wl.mask") !== "0",
+  dock: localStorage.getItem("wl.dock") === "1",
 };
 
 if (!state.deviceId) {
@@ -315,22 +317,73 @@ async function loadPair() {
   } catch (_) {}
 }
 
-function isImageItem(it) { return it.kind === "file" && /^image\//.test(it.mime || ""); }
+// ---------- items ----------
+
+// Icons (24×24, stroke = currentColor)
+const ICONS = {
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  unlink: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/><path d="M3 3l18 18"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>',
+  check: '<path d="M20 6L9 17l-5-5"/>',
+  x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  dock: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+  external: '<path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
+};
+
+function icon(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("class", "ic");
+  s.setAttribute("aria-hidden", "true");
+  s.innerHTML = ICONS[name]; // static markup from the table above
+  return s;
+}
+
+function iconButton(name, title, onclick, cls = "") {
+  return el("button", { class: "ib " + cls, title, "aria-label": title, onclick }, icon(name));
+}
+
+function mediaKind(it) {
+  if (it.kind !== "file") return "";
+  const m = it.mime || "";
+  if (/^image\/(png|jpeg|gif|webp|bmp|avif)$/.test(m)) return "image";
+  if (/^video\//.test(m)) return "video";
+  if (/^audio\//.test(m)) return "audio";
+  return "";
+}
+
+function isImageItem(it) { return mediaKind(it) === "image"; }
 
 function matches(it) {
   const kind = $("kind").value;
   if (kind === "text" && it.kind !== "text") return false;
   if (kind === "file" && it.kind !== "file") return false;
   if (kind === "image" && !isImageItem(it)) return false;
+  if (kind === "media" && !["video", "audio"].includes(mediaKind(it))) return false;
+  if (kind === "link" && !(it.kind === "text" && findLinks(it.text).length)) return false;
   if (kind === "shared" && !it.share_url) return false;
   const q = $("search").value.trim().toLowerCase();
   if (!q) return true;
   return [it.text, it.file_name, it.device_name].some((v) => v && v.toLowerCase().includes(q));
 }
 
+// Item cards are cached by id and only rebuilt when the item or its view state changes,
+// so a playing video or an open editor survives live updates.
+const nodes = new Map();
+
+function itemSig(it) {
+  return JSON.stringify(it) + "|" + state.mask + state.revealed.has(it.id) + (state.editing?.id === it.id) + (previews.has(firstLink(it)) ? "p" : "");
+}
+
 function renderItems() {
   const ul = $("items");
-  ul.textContent = "";
   $("count-items").textContent = state.items.length;
   $("items-empty").hidden = state.items.length > 0;
   $("clear").hidden = state.items.length === 0;
@@ -339,65 +392,222 @@ function renderItems() {
   const total = state.items.reduce((a, i) => a + i.size, 0);
   const filtered = shown.length !== state.items.length ? `${shown.length} von ` : "";
   $("usage").textContent = state.items.length ? `${filtered}${state.items.length} Inhalte · ${fmtBytes(total)}` : "";
-  for (const it of shown) ul.append(renderItem(it));
+
+  const want = [];
+  const keep = new Set();
+  for (const it of shown) {
+    const sig = itemSig(it);
+    let n = nodes.get(it.id);
+    if (!n || n.sig !== sig) {
+      const node = renderItem(it);
+      if (n) n.node.replaceWith(node);
+      n = { sig, node };
+      nodes.set(it.id, n);
+    }
+    keep.add(it.id);
+    want.push(n.node);
+  }
+  for (const [id, n] of nodes) if (!keep.has(id)) { n.node.remove(); if (!state.items.some((i) => i.id === id)) nodes.delete(id); }
+  // put the nodes in order without detaching ones already in place
+  let ref = ul.firstChild;
+  for (const node of want) {
+    if (node === ref) { ref = ref.nextSibling; continue; }
+    ul.insertBefore(node, ref);
+  }
+  while (ref) { const next = ref.nextSibling; ref.remove(); ref = next; }
+  refreshTimes();
+}
+
+// relative times are updated in place (see renderItems)
+function refreshTimes() {
+  for (const e of document.querySelectorAll("#items [data-ago]")) e.textContent = fmtAgo(e.dataset.ago);
+  for (const e of document.querySelectorAll("#items [data-left]")) e.textContent = fmtLeft(e.dataset.left);
 }
 
 $("search").addEventListener("input", renderItems);
 $("kind").addEventListener("change", renderItems);
 
+// ---------- links in texts ----------
+
+const LINK_RE = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+
+function trimLink(u) {
+  // drop trailing punctuation that usually belongs to the sentence, keep balanced brackets
+  while (/[.,;:!?'"»”)\]}>]$/.test(u)) {
+    const last = u.slice(-1);
+    const open = { ")": "(", "]": "[", "}": "{" }[last];
+    if (open && u.split(open).length - 1 >= u.split(last).length - 1) break;
+    u = u.slice(0, -1);
+  }
+  return u;
+}
+
+function findLinks(text) {
+  const out = [];
+  for (const m of (text || "").matchAll(LINK_RE)) {
+    const raw = trimLink(m[0]);
+    const href = raw.toLowerCase().startsWith("www.") ? "https://" + raw : raw;
+    try { const u = new URL(href); if (u.protocol === "http:" || u.protocol === "https:") out.push({ index: m.index, raw, href: u.href }); } catch (_) {}
+  }
+  return out;
+}
+
+function firstLink(it) {
+  if (it.kind !== "text" || (state.mask && !state.revealed.has(it.id) && looksLikeSecret(it.text))) return "";
+  const l = findLinks(it.text);
+  return l.length ? l[0].href : "";
+}
+
+// Text with clickable links (DOM nodes, never innerHTML).
+function linkified(text) {
+  const frag = document.createDocumentFragment();
+  let pos = 0;
+  for (const l of findLinks(text)) {
+    if (l.index > pos) frag.append(text.slice(pos, l.index));
+    frag.append(el("a", { href: l.href, target: "_blank", rel: "noopener noreferrer", class: "tlink", onclick: (e) => e.stopPropagation() }, l.raw));
+    pos = l.index + l.raw.length;
+  }
+  if (pos < text.length) frag.append(text.slice(pos));
+  return frag;
+}
+
+// ---------- link previews ----------
+
+const previews = new Map(); // url -> preview object | null (none)
+const previewLoading = new Set();
+
+function loadPreview(url) {
+  if (previews.has(url) || previewLoading.has(url)) return;
+  previewLoading.add(url);
+  api("GET", "/api/v1/preview?url=" + encodeURIComponent(url))
+    .then((p) => previews.set(url, p))
+    .catch(() => previews.set(url, null))
+    .finally(() => { previewLoading.delete(url); renderItems(); });
+}
+
+function previewCard(url) {
+  if (!previews.has(url)) { loadPreview(url); return null; }
+  const p = previews.get(url);
+  if (!p || (!p.title && !p.image)) return null;
+  const thumb = p.image && el("div", { class: "lp-thumb" + (p.kind === "video" ? " video" : "") },
+    el("img", { src: p.image, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onerror: (e) => e.target.parentNode.remove() }),
+    p.kind === "video" && el("span", { class: "lp-play" }, icon("play")));
+  return el("a", { class: "lp", href: url, target: "_blank", rel: "noopener noreferrer", title: url },
+    thumb,
+    el("div", { class: "lp-text" },
+      el("div", { class: "lp-title" }, p.title || url),
+      el("div", { class: "lp-site" }, p.site || new URL(url).hostname)));
+}
+
+// ---------- one item ----------
+
 function renderItem(it) {
   const isText = it.kind === "text";
-  const isImage = !isText && /^image\/(png|jpeg|gif|webp|bmp)$/.test(it.mime);
+  const media = mediaKind(it);
   const ext = isText ? "TXT" : (it.file_name.split(".").pop() || "").slice(0, 4).toUpperCase() || "FILE";
-  const icon = el("div", { class: "item-icon" + (isImage ? " zoomable" : ""), onclick: isImage ? () => openLightbox(it) : null },
-    isImage ? el("img", { src: it.download_url + "?inline=1", alt: "", loading: "lazy" }) : ext);
+  const thumb = el("div", { class: "item-icon" + (media === "image" ? " zoomable" : ""), onclick: media === "image" ? () => openLightbox(it) : null },
+    media === "image" ? el("img", { src: it.download_url + "?inline=1", alt: "", loading: "lazy" }) :
+    media === "video" || media === "audio" ? icon("play") : ext);
 
+  const secret = isText && state.mask && !state.revealed.has(it.id) && looksLikeSecret(it.text);
+  const editing = state.editing?.id === it.id;
   let body;
-  if (isText && state.mask && !state.revealed.has(it.id) && looksLikeSecret(it.text)) {
+  if (editing) {
+    const ta = el("textarea", { class: "edit-area", rows: Math.min(10, Math.max(3, it.text.split("\n").length + 1)) }, state.editing.draft);
+    ta.addEventListener("input", () => (state.editing.draft = ta.value));
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveEdit(it); }
+      if (e.key === "Escape") { e.stopPropagation(); cancelEdit(); }
+    });
+    setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
+    body = ta;
+  } else if (secret) {
     body = el("div", { class: "item-secret" }, el("span", { class: "dots" }, "••••••••••"),
       el("button", { class: "linkish small", title: "Mögliches Passwort – Klicken zum Anzeigen", onclick: () => { state.revealed.add(it.id); renderItems(); } }, "anzeigen"));
   } else if (isText) {
-    const pre = el("pre", { class: "item-text", title: "Klicken zum Aufklappen" }, it.text);
-    pre.addEventListener("click", () => pre.classList.toggle("open"));
-    body = pre;
+    const pre = el("pre", { class: "item-text", title: "Klicken zum Auf-/Zuklappen" }, linkified(it.text));
+    pre.addEventListener("click", () => { if (!getSelection().toString()) pre.classList.toggle("open"); });
+    const url = firstLink(it);
+    body = el("div", {}, pre, url && previewCard(url));
   } else {
+    const src = it.download_url + "?inline=1";
     body = el("div", {}, el("div", { class: "item-file" }, it.file_name),
-      isImage && el("img", { class: "item-preview", src: it.download_url + "?inline=1", alt: it.file_name, loading: "lazy",
-        title: "Klicken zum Vergrößern", onclick: () => openLightbox(it) }));
+      media === "image" && el("img", { class: "item-preview", src, alt: it.file_name, loading: "lazy", title: "Klicken zum Vergrößern", onclick: () => openLightbox(it) }),
+      media === "video" && el("video", { class: "item-media", src, controls: true, preload: "metadata", playsinline: true }),
+      media === "audio" && el("audio", { class: "item-audio", src, controls: true, preload: "none" }));
   }
+
   const from = it.device_id === state.deviceId ? "von diesem Gerät" : it.device_name ? "von " + it.device_name : "";
   const meta = el("div", { class: "meta" },
-    el("span", {}, fmtAgo(it.created)),
-    from && el("span", {}, from),
-    el("span", {}, isText ? `${it.text.length} Zeichen` : fmtBytes(it.size)),
+    el("span", { "data-ago": it.created }, fmtAgo(it.created)),
+    from && el("span", { class: "from" }, from),
+    el("span", {}, isText ? `${[...it.text].length} Zeichen` : fmtBytes(it.size)),
+    it.edited && el("span", { title: "bearbeitet " + new Date(it.edited).toLocaleString() }, "bearbeitet"),
     expiryControl(it),
     it.share_url && el("span", { class: "tag shared", title: shareURL(it) }, "öffentlich"));
 
   const actions = el("div", { class: "actions" });
-  if (isText) {
-    actions.append(el("button", { class: "small primary", onclick: () => copyText(it.text) }, "Kopieren"));
+  if (editing) {
+    actions.append(
+      iconButton("check", "Speichern (Strg+Enter)", () => saveEdit(it), "primary"),
+      iconButton("x", "Abbrechen (Esc)", cancelEdit));
   } else {
-    actions.append(el("a", { class: "button small primary", href: it.download_url, download: it.file_name }, "Herunterladen"));
-    if (isImage && window.ClipboardItem) {
-      actions.append(el("button", { class: "small ghost", onclick: () => copyImage(it) }, "Bild kopieren"));
+    if (isText) actions.append(iconButton("copy", "Kopieren", () => copyText(it.text)));
+    if (media === "image" && window.ClipboardItem) actions.append(iconButton("copy", "Bild kopieren", () => copyImage(it)));
+    if (!isText) {
+      const a = el("a", { class: "ib", href: it.download_url, download: it.file_name, title: "Herunterladen", "aria-label": "Herunterladen" }, icon("download"));
+      actions.append(a);
     }
+    if (it.share_url) {
+      actions.append(iconButton("link", "Öffentlichen Link kopieren", () => copyText(shareURL(it), "Öffentlicher Link kopiert"), "on"));
+      actions.append(iconButton("unlink", "Öffentlichen Link deaktivieren", () => unshare(it)));
+    } else {
+      actions.append(iconButton("share", "Teilen – öffentlichen Link für Personen ohne hop erstellen", () => share(it)));
+    }
+    actions.append(iconButton("edit", isText ? "Bearbeiten" : "Umbenennen", () => startEdit(it)));
+    actions.append(iconButton("trash", "Löschen", () => deleteItem(it.id), "danger"));
   }
-  if (it.share_url) {
-    actions.append(el("button", { class: "small ghost", title: "Öffentlichen Link kopieren", onclick: () => copyText(shareURL(it), "Öffentlicher Link kopiert") }, "Link"));
-    actions.append(el("button", { class: "small ghost", title: "Öffentlichen Link deaktivieren", onclick: () => unshare(it) }, "Nicht teilen"));
-  } else {
-    actions.append(el("button", { class: "small ghost", title: "Öffentlichen Link für Personen ohne Wurmloch erstellen", onclick: () => share(it) }, "Teilen"));
-  }
-  actions.append(el("button", { class: "small ghost danger", title: "Löschen", onclick: () => deleteItem(it.id) }, "Löschen"));
 
-  const li = el("li", { class: "item" + (state.newIds.has(it.id) ? " new" : "") }, icon, el("div", { class: "item-body" }, body, meta), actions);
+  const li = el("li", { class: "item" + (state.newIds.has(it.id) ? " new" : "") + (editing ? " editing" : "") },
+    thumb, el("div", { class: "item-body" }, body, el("div", { class: "item-foot" }, meta, actions)));
   state.newIds.delete(it.id);
   return li;
 }
 
+function startEdit(it) {
+  if (it.kind !== "text") return renameFile(it);
+  if (state.mask && looksLikeSecret(it.text)) state.revealed.add(it.id);
+  state.editing = { id: it.id, draft: it.text };
+  renderItems();
+}
+
+function cancelEdit() {
+  state.editing = null;
+  renderItems();
+}
+
+async function saveEdit(it) {
+  const text = state.editing?.draft ?? "";
+  if (!text.trim()) return toast("Text ist leer – zum Entfernen bitte löschen");
+  if (text === it.text) return cancelEdit();
+  try {
+    const u = await api("PATCH", "/api/v1/items/" + it.id, { text });
+    state.editing = null;
+    updateItem(u);
+    toast("Gespeichert");
+  } catch (e) { toast(e.message); }
+}
+
+async function renameFile(it) {
+  const name = prompt("Neuer Dateiname:", it.file_name);
+  if (!name || name === it.file_name) return;
+  try { updateItem(await api("PATCH", "/api/v1/items/" + it.id, { file_name: name })); toast("Umbenannt"); }
+  catch (e) { toast(e.message); }
+}
+
 // Clicking the remaining lifetime lets you change it.
 function expiryControl(it) {
-  const span = el("button", { class: "linkish", title: isNever(it) ? "Ablauf ändern" : `Wird gelöscht am ${new Date(it.expires).toLocaleString()} – klicken zum Ändern` }, fmtLeft(it.expires));
+  const span = el("button", { class: "linkish", "data-left": it.expires, title: isNever(it) ? "Ablauf ändern" : `Wird gelöscht am ${new Date(it.expires).toLocaleString()} – klicken zum Ändern` }, fmtLeft(it.expires));
   span.addEventListener("click", () => {
     const sel = el("select", { class: "inline-select" },
       el("option", { value: "" }, "löschen nach …"),
@@ -436,7 +646,11 @@ async function unshare(it) {
 
 function updateItem(it) {
   const i = state.items.findIndex((x) => x.id === it.id);
-  if (i >= 0) { state.items[i] = it; renderItems(); }
+  if (i >= 0) {
+    // keep a local edit open; the server copy wins once the editor is closed
+    state.items[i] = it;
+    renderItems();
+  }
 }
 
 // ---------- image lightbox ----------
@@ -456,7 +670,7 @@ function openLightbox(it) {
 
 function closeLightbox() { $("lightbox")?.remove(); }
 
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLightbox(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeLightbox(); if (state.editing) cancelEdit(); } });
 
 async function copyImage(it) {
   try {
@@ -497,7 +711,7 @@ function addItem(it) {
 }
 
 $("clear").addEventListener("click", async () => {
-  if (!confirm("Alle Inhalte im Wurmloch löschen – auf allen Geräten?")) return;
+  if (!confirm("Alle Inhalte in hop löschen – auf allen Geräten?")) return;
   try {
     await api("DELETE", "/api/v1/items");
     state.items = [];
@@ -603,6 +817,31 @@ const drop = $("drop");
 ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("drag"); }));
 ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("drag"); }));
 drop.addEventListener("drop", (e) => { for (const f of e.dataTransfer.files) uploadFile(f); });
+// In the docked window the composer is hidden: files can be dropped anywhere.
+document.addEventListener("dragover", (e) => { if (state.dock && e.dataTransfer?.types?.includes("Files")) { e.preventDefault(); document.body.classList.add("drag"); } });
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("drag"); });
+document.addEventListener("drop", (e) => {
+  document.body.classList.remove("drag");
+  if (!state.dock || drop.contains(e.target)) return;
+  e.preventDefault();
+  for (const f of e.dataTransfer.files) uploadFile(f);
+});
+
+// ---------- dock mode: only the items and the online count (small desktop window) ----------
+
+function applyDock() {
+  document.body.classList.toggle("dock", state.dock);
+  const b = $("dock-toggle");
+  b.replaceChildren(icon(state.dock ? "expand" : "dock"));
+  b.title = state.dock ? "Volle Ansicht (Senden, Geräte, Einstellungen)" : "Kompakte Ansicht – nur Inhalte";
+  if (state.dock) document.querySelector('.tabs button[data-tab="items"]').click();
+}
+
+$("dock-toggle").addEventListener("click", () => {
+  state.dock = !state.dock;
+  localStorage.setItem("wl.dock", state.dock ? "1" : "0");
+  applyDock();
+});
 
 document.addEventListener("paste", (e) => {
   if ($("app").hidden) return;
@@ -617,7 +856,8 @@ document.addEventListener("paste", (e) => {
     return;
   }
   // Pasting text outside the textarea sends it right away.
-  if (document.activeElement !== $("text") && document.activeElement?.tagName !== "INPUT") {
+  const ae = document.activeElement;
+  if (!["INPUT", "TEXTAREA", "SELECT"].includes(ae?.tagName) && !ae?.isContentEditable) {
     const text = e.clipboardData?.getData("text/plain");
     if (text) { e.preventDefault(); $("text").value = text; sendText(); }
   }
@@ -652,7 +892,10 @@ function renderLive() {
   $("live").classList.toggle("on", on);
 }
 
-$("live").addEventListener("click", () => document.querySelector('.tabs button[data-tab="devices"]').click());
+$("live").addEventListener("click", () => {
+  if (state.dock) { state.dock = false; localStorage.setItem("wl.dock", "0"); applyDock(); }
+  document.querySelector('.tabs button[data-tab="devices"]').click();
+});
 
 function connectWS() {
   if (state.ws) { state.ws.onclose = null; state.ws.close(); }
@@ -685,7 +928,7 @@ function connectWS() {
 }
 
 // Refresh relative times every 30 s.
-setInterval(() => { if (!$("app").hidden) { renderItems(); renderDevices(); } }, 30000);
+setInterval(() => { if (!$("app").hidden) { refreshTimes(); renderDevices(); } }, 30000);
 
 // ---------- admin: users ----------
 
@@ -762,6 +1005,8 @@ async function deleteUser(u) {
   // Support links like https://server/#key=<uuid>. The desktop client also passes
   // its own device id/name so the window counts as the same device.
   const h = new URLSearchParams(location.hash.slice(1));
+  if (h.has("dock")) { state.dock = h.get("dock") === "1"; localStorage.setItem("wl.dock", state.dock ? "1" : "0"); }
+  applyDock();
   if (/^[0-9a-fA-F-]{36}$/.test(h.get("key") || "")) {
     state.key = h.get("key").toLowerCase();
     if (/^[A-Za-z0-9_-]{4,64}$/.test(h.get("device") || "")) {
@@ -771,8 +1016,8 @@ async function deleteUser(u) {
     if (h.get("name")) { state.deviceName = h.get("name").slice(0, 60); localStorage.setItem(LS.name, state.deviceName); }
     if (/^[a-z]{2,10}$/.test(h.get("platform") || "")) { state.platform = h.get("platform"); localStorage.setItem(LS.platform, state.platform); }
     if (h.get("device")) localStorage.setItem(LS.key, state.key);
-    history.replaceState(null, "", location.pathname);
   }
+  if (location.hash) history.replaceState(null, "", location.pathname);
   if (!state.key || !state.deviceName) { showLogin(); return; }
   try { await start(); }
   catch (e) { showLogin(e.status === 401 ? "Der Schlüssel ist ungültig." : e.message); }

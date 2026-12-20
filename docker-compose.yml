@@ -1,28 +1,32 @@
-# Wurmloch-Server mit Docker Compose
+# hop-server mit Docker Compose
 #
 #   Nur HTTP (Heimnetz / eigener Reverse-Proxy):   docker compose up -d
-#   Mit automatischem HTTPS über Caddy:            WURMLOCH_DOMAIN in .env setzen, dann
+#   Mit automatischem HTTPS über Caddy:            HOP_DOMAIN in .env setzen, dann
 #                                                  docker compose --profile https up -d
 #
-#   Admin-Schlüssel nach dem ersten Start:          docker compose logs wurmloch | grep Schlüssel
-#   Nutzer anlegen:                                 docker compose exec wurmloch wurmloch-server user add Anna
+#   Admin-Schlüssel nach dem ersten Start:          docker compose logs hop | grep Schlüssel
+#   Nutzer anlegen:                                 docker compose exec hop hop-server user add Anna
 #   Aktualisieren:                                  docker compose pull && docker compose up -d
+#
+#   Umstieg von „Wurmloch“: einfach diese Datei ersetzen und „docker compose up -d
+#   --remove-orphans“ ausführen. Das Daten-Volume heißt weiterhin wurmloch-data,
+#   alte WURMLOCH_*-Einträge in .env gelten weiter, alle Schlüssel bleiben gültig.
 
 services:
-  wurmloch:
-    image: ghcr.io/syncip/wurmloch:latest
-    container_name: wurmloch
+  hop:
+    image: ghcr.io/syncip/hop:latest
+    container_name: hop
     restart: unless-stopped
     ports:
-      - "${WURMLOCH_PORT:-7420}:7420"
+      - "${HOP_PORT:-${WURMLOCH_PORT:-7420}}:7420"
     environment:
       # Öffentliche Adresse für QR-Codes / Kopplungs-Links, z.B. https://clip.example.com
-      WURMLOCH_PUBLIC_URL: "${WURMLOCH_PUBLIC_URL:-}"
-      # Standard- und maximale Lebensdauer eines Inhalts
-      WURMLOCH_TTL: "${WURMLOCH_TTL:-24h}"
-      WURMLOCH_MAX_TTL: "${WURMLOCH_MAX_TTL:-0}"
-      WURMLOCH_MAX_FILE_MB: "${WURMLOCH_MAX_FILE_MB:-500}"
-      WURMLOCH_MAX_ITEMS: "${WURMLOCH_MAX_ITEMS:-300}"
+      HOP_PUBLIC_URL: "${HOP_PUBLIC_URL:-${WURMLOCH_PUBLIC_URL:-}}"
+      # Standard- und maximale Lebensdauer eines Inhalts (0 = „nie löschen“ erlaubt)
+      HOP_TTL: "${HOP_TTL:-${WURMLOCH_TTL:-24h}}"
+      HOP_MAX_TTL: "${HOP_MAX_TTL:-${WURMLOCH_MAX_TTL:-0}}"
+      HOP_MAX_FILE_MB: "${HOP_MAX_FILE_MB:-${WURMLOCH_MAX_FILE_MB:-500}}"
+      HOP_MAX_ITEMS: "${HOP_MAX_ITEMS:-${WURMLOCH_MAX_ITEMS:-300}}"
     volumes:
       - wurmloch-data:/data
 
@@ -35,12 +39,13 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
-    command: caddy reverse-proxy --from ${WURMLOCH_DOMAIN} --to wurmloch:7420
+    command: caddy reverse-proxy --from ${HOP_DOMAIN:-${WURMLOCH_DOMAIN}} --to hop:7420
     volumes:
       - caddy-data:/data
     depends_on:
-      - wurmloch
+      - hop
 
 volumes:
-  wurmloch-data:
+  wurmloch-data: # Name aus der Zeit vor der Umbenennung – bitte so lassen
+
   caddy-data:

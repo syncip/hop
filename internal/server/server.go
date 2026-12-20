@@ -1,4 +1,4 @@
-// Package server implements the Wurmloch HTTP API, the live websocket and the web UI.
+// Package server implements the hop HTTP API, the live websocket and the web UI.
 package server
 
 import (
@@ -29,8 +29,8 @@ import (
 	"github.com/coder/websocket"
 	qrcode "github.com/skip2/go-qrcode"
 
-	"github.com/syncip/wurmloch/internal/store"
-	"github.com/syncip/wurmloch/internal/version"
+	"github.com/syncip/hop/internal/store"
+	"github.com/syncip/hop/internal/version"
 )
 
 //go:embed web
@@ -52,10 +52,12 @@ type Server struct {
 	st    *store.Store
 	hub   *hub
 	fails *failLimiter
+	// link previews (title/image of web pages in texts)
+	preview *previewer
 }
 
 func New(cfg Config, st *store.Store) *Server {
-	return &Server{cfg: cfg, st: st, hub: newHub(), fails: newFailLimiter()}
+	return &Server{cfg: cfg, st: st, hub: newHub(), fails: newFailLimiter(), preview: newPreviewer()}
 }
 
 // Run serves until ctx is cancelled.
@@ -69,7 +71,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.serveControl(ctx)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Printf("Wurmloch-Server %s lauscht auf %s (Daten: %s)", version.Version, s.cfg.Listen, s.cfg.DataDir)
+	log.Printf("hop-server %s lauscht auf %s (Daten: %s)", version.Version, s.cfg.Listen, s.cfg.DataDir)
 	select {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -109,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/items/{id}/share", s.auth(s.handleUnshare))
 	mux.HandleFunc("GET /s/{token}", s.handleSharePage)
 	mux.HandleFunc("GET /s/{token}/dl", s.handleShareDownload)
+	mux.HandleFunc("GET /api/v1/preview", s.auth(s.handlePreview))
 	mux.HandleFunc("GET /api/v1/items", s.auth(s.handleListItems))
 	mux.HandleFunc("POST /api/v1/items/text", s.auth(s.handleAddText))
 	mux.HandleFunc("POST /api/v1/items/file", s.auth(s.handleAddFile))
@@ -132,7 +135,7 @@ func (s *Server) Handler() http.Handler {
 	sub, _ := fs.Sub(webFS, "web")
 	static := http.FileServer(http.FS(sub))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data:; style-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data: https:; media-src 'self' blob:; style-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'")
 		w.Header().Set("Cache-Control", "no-cache")
 		static.ServeHTTP(w, r)
 	})
@@ -325,12 +328,13 @@ type itemJSON struct {
 	DeviceName  string    `json:"device_name,omitempty"`
 	DownloadURL string    `json:"download_url,omitempty"`
 	Never       bool      `json:"never,omitempty"`     // does not expire
+	Edited      time.Time `json:"edited,omitzero"`     // last change of text or file name
 	ShareURL    string    `json:"share_url,omitempty"` // public link (relative to the server), if shared
 }
 
 func (s *Server) itemOut(it store.Item) itemJSON {
-	o := itemJSON{ID: it.ID, Kind: it.Kind, Text: it.Text, FileName: it.FileName, Mime: it.Mime, Size: it.Size,
-		Created: it.Created, Expires: it.Expires, DeviceID: it.DeviceID, DeviceName: it.DeviceName}
+	o := itemJSON{ID: it.ID, Kind: it.Kind, Text: it.Text, FileName: it.FileName, Mime: itemMime(&it), Size: it.Size,
+		Created: it.Created, Expires: it.Expires, DeviceID: it.DeviceID, DeviceName: it.DeviceName, Edited: it.Edited}
 	o.Never = !it.Expires.Before(store.Never)
 	if it.ShareToken != "" {
 		o.ShareURL = "/s/" + it.ShareToken
@@ -407,7 +411,7 @@ func (s *Server) publishAdded(userID string, it *store.Item, removed []string) {
 
 func (s *Server) serverInfo() map[string]any {
 	return map[string]any{
-		"name":      "Wurmloch",
+		"name":      "hop",
 		"version":   version.Version,
 		"ttl":       int64(s.cfg.TTL.Seconds()),
 		"max_ttl":   int64(s.cfg.MaxTTL.Seconds()),
@@ -463,17 +467,66 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request, c *reqCt
 	s.handleMe(w, r, c)
 }
 
-// handleUpdateItem changes the lifetime of an item: {"ttl": seconds from now, -1 = never}.
+// handleUpdateItem changes an item: {"ttl": seconds from now, -1 = never} and/or
+// {"text": "…"} (text items) or {"file_name": "…"} (files).
 func (s *Server) handleUpdateItem(w http.ResponseWriter, r *http.Request, c *reqCtx) {
 	var req struct {
-		TTL int64 `json:"ttl"`
+		TTL      int64   `json:"ttl"`
+		Text     *string `json:"text"`
+		FileName *string `json:"file_name"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil || req.TTL == 0 {
-		httpError(w, http.StatusBadRequest, "ungültige Anfrage")
+	r.Body = http.MaxBytesReader(w, r.Body, int64(s.cfg.MaxText)+4096)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.TTL == 0 && req.Text == nil && req.FileName == nil) {
+		httpError(w, http.StatusBadRequest, "ungültige Anfrage oder Text zu groß")
 		return
 	}
-	exp := s.expiry(strconv.FormatInt(req.TTL, 10), c.user)
-	s.changeItem(w, c, r.PathValue("id"), func(it *store.Item) { it.Expires = exp })
+	cur, err := s.st.Item(c.user.ID, r.PathValue("id"))
+	if err != nil {
+		httpError(w, http.StatusNotFound, "Inhalt nicht gefunden (evtl. abgelaufen)")
+		return
+	}
+	if req.Text != nil {
+		switch {
+		case cur.Kind != "text":
+			httpError(w, http.StatusBadRequest, "nur Texte lassen sich bearbeiten")
+			return
+		case *req.Text == "":
+			httpError(w, http.StatusBadRequest, "Text ist leer")
+			return
+		case len(*req.Text) > s.cfg.MaxText:
+			httpError(w, http.StatusRequestEntityTooLarge, "Text zu groß")
+			return
+		case !utf8.ValidString(*req.Text):
+			httpError(w, http.StatusBadRequest, "Text ist kein gültiges UTF-8")
+			return
+		}
+	}
+	var name string
+	if req.FileName != nil {
+		if cur.Kind != "file" {
+			httpError(w, http.StatusBadRequest, "nur Dateien haben einen Namen")
+			return
+		}
+		name = sanitizeFileName(*req.FileName)
+	}
+	var exp time.Time
+	if req.TTL != 0 {
+		exp = s.expiry(strconv.FormatInt(req.TTL, 10), c.user)
+	}
+	s.changeItem(w, c, cur.ID, func(it *store.Item) {
+		if !exp.IsZero() {
+			it.Expires = exp
+		}
+		if req.Text != nil {
+			it.Text = *req.Text
+			it.Size = int64(len(it.Text))
+			it.Edited = time.Now().UTC()
+		}
+		if req.FileName != nil {
+			it.FileName = name
+			it.Edited = time.Now().UTC()
+		}
+	})
 }
 
 func (s *Server) handleShare(w http.ResponseWriter, r *http.Request, c *reqCtx) {
@@ -572,11 +625,8 @@ func (s *Server) handleAddFile(w http.ResponseWriter, r *http.Request, c *reqCtx
 	it := s.newItem(c, "file", s.expiry(r.URL.Query().Get("ttl"), c.user))
 	it.FileName = name
 	it.Mime = r.Header.Get("Content-Type")
-	if it.Mime == "" || it.Mime == "application/x-www-form-urlencoded" {
-		it.Mime = mime.TypeByExtension(filepath.Ext(name))
-	}
-	if it.Mime == "" {
-		it.Mime = "application/octet-stream"
+	if it.Mime == "" || it.Mime == "application/x-www-form-urlencoded" || it.Mime == "application/octet-stream" {
+		it.Mime = mimeByName(name)
 	}
 
 	final := s.st.FilePath(it.ID)
@@ -627,14 +677,47 @@ func (s *Server) serveItemFile(w http.ResponseWriter, r *http.Request, it *store
 	}
 	defer f.Close()
 	disp := "attachment"
-	if r.URL.Query().Get("inline") == "1" && strings.HasPrefix(it.Mime, "image/") && it.Mime != "image/svg+xml" {
+	m := itemMime(it)
+	if r.URL.Query().Get("inline") == "1" && inlineMime(m) {
 		disp = "inline"
 	}
-	w.Header().Set("Content-Type", it.Mime)
+	w.Header().Set("Content-Type", m)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": it.FileName}))
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	http.ServeContent(w, r, "", it.Created, f)
+}
+
+var mediaTypes = map[string]string{
+	".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
+	".ogv": "video/ogg", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg", ".oga": "audio/ogg",
+	".opus": "audio/ogg", ".wav": "audio/wav", ".flac": "audio/flac", ".heic": "image/heic", ".bmp": "image/bmp",
+	".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8", ".zip": "application/zip",
+}
+
+// mimeByName guesses the type from the file extension (own table first: minimal containers have no mime.types).
+func mimeByName(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	if m, ok := mediaTypes[ext]; ok {
+		return m
+	}
+	if m := mime.TypeByExtension(ext); m != "" {
+		return m
+	}
+	return "application/octet-stream"
+}
+
+// itemMime is the stored type, or a guess from the name for older uploads without one.
+func itemMime(it *store.Item) string {
+	if it.Kind == "file" && (it.Mime == "" || it.Mime == "application/octet-stream") {
+		return mimeByName(it.FileName)
+	}
+	return it.Mime
+}
+
+// inlineMime: types that may be shown or played directly (no scripts): images except SVG, audio, video.
+func inlineMime(m string) bool {
+	return (strings.HasPrefix(m, "image/") && m != "image/svg+xml") || strings.HasPrefix(m, "audio/") || strings.HasPrefix(m, "video/")
 }
 
 func (s *Server) handleItemContent(w http.ResponseWriter, r *http.Request, c *reqCtx) {
@@ -705,7 +788,7 @@ func (s *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request, c *r
 }
 
 func (s *Server) pairLink(r *http.Request, token string) string {
-	return "wurmloch://pair?server=" + url.QueryEscape(s.publicBase(r)) + "&key=" + url.QueryEscape(token)
+	return "hop://pair?server=" + url.QueryEscape(s.publicBase(r)) + "&key=" + url.QueryEscape(token)
 }
 
 func (s *Server) handlePair(w http.ResponseWriter, r *http.Request, c *reqCtx) {

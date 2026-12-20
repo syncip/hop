@@ -10,7 +10,7 @@ func TestMaskAndContains(t *testing.T) {
 	if !ContainsKey("key: 25DC7F62-5207-4461-B451-F80FFE63D623", k) || ContainsKey("hello", k) || ContainsKey("x", "") {
 		t.Fatal("ContainsKey")
 	}
-	if PairLink("https://a.b", k) != "wurmloch://pair?server=https%3A%2F%2Fa.b&key="+k {
+	if PairLink("https://a.b", k) != "hop://pair?server=https%3A%2F%2Fa.b&key="+k {
 		t.Fatal(PairLink("https://a.b", k))
 	}
 }

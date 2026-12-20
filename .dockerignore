@@ -3,3 +3,4 @@ dist/
 .git/
 *.exe
 wurmloch-data/
+hop-data/

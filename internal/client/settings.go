@@ -5,7 +5,7 @@ import (
 
 	"crypto/rand"
 	"encoding/hex"
-	"github.com/syncip/wurmloch/internal/hotkey"
+	"github.com/syncip/hop/internal/hotkey"
 	"html/template"
 	"net"
 	"net/http"
@@ -25,7 +25,7 @@ type SettingsUI struct {
 
 var settingsTpl = template.Must(template.New("s").Parse(`<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wurmloch – Einstellungen</title>
+<title>hop – Einstellungen</title>
 <style>
 :root{color-scheme:light dark;font-family:system-ui,"Segoe UI",sans-serif;--a:#6a4cff}
 body{margin:0;background:Canvas;color:CanvasText;display:grid;place-items:center;min-height:100vh}
@@ -40,26 +40,26 @@ fieldset{border:1px solid #8884;border-radius:10px;display:grid;gap:10px;padding
 .err{color:#d43c3c}.ok{color:#1f9d55}.hint{font-size:12px;opacity:.7;margin:0}
 </style></head><body>
 <form method="post">
-<h1>Wurmloch</h1>
+<h1>hop</h1>
 {{if .Err}}<p class="err">{{.Err}}</p>{{end}}{{if .OK}}<p class="ok">Gespeichert und verbunden als „{{.User}}“. Du kannst dieses Fenster schließen.</p>{{end}}
-<label>Kopplungs-Link (optional, ersetzt Server + Schlüssel)<input type="text" name="link" placeholder="wurmloch://pair?..."></label>
+<label>Kopplungs-Link (optional, ersetzt Server + Schlüssel)<input type="text" name="link" placeholder="hop://pair?..."></label>
 <label>Server<input type="text" name="server" value="{{.C.Server}}" placeholder="https://clip.example.com"></label>
 <label>Schlüssel (wie ein Passwort behandeln)
 <span class="keyrow"><input type="password" id="key" name="key" value="{{.C.Key}}" placeholder="xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx" autocomplete="off" spellcheck="false">
 <button type="button" class="small" id="show">Anzeigen</button><button type="button" class="small" id="copy">Kopieren</button></span></label>
 <label>Name dieses Geräts<input type="text" name="name" value="{{.C.DeviceName}}" maxlength="60"></label>
 <label>Download-Ordner<input type="text" name="dl" value="{{.Downloads}}"></label>
-<fieldset><legend>Ins Wurmloch senden</legend>
+<fieldset><legend>An hop senden</legend>
 <div class="row"><input type="radio" name="send" value="auto" id="sa" {{if .C.AutoSend}}checked{{end}}><label for="sa">Automatisch bei jedem Kopieren (Strg+C)</label></div>
 <div class="row"><input type="radio" name="send" value="key" id="sk" {{if not .C.AutoSend}}checked{{end}}><label for="sk">Nur per Tastenkürzel oder Tray-Menü</label></div>
 {{if .Hotkeys}}
-<label>Tastenkürzel „Markierung ins Wurmloch“ <span class="hint">(kopiert die Markierung und sendet sie)</span>
+<label>Tastenkürzel „Markierung an hop senden“ <span class="hint">(kopiert die Markierung und sendet sie)</span>
 <span class="keyrow"><input type="text" class="hk" name="hk_send" value="{{.HKSend}}" placeholder="aus" readonly><button type="button" class="small hkclear">Aus</button></span></label>
-<label>Tastenkürzel „Neuesten Text aus dem Wurmloch holen“
+<label>Tastenkürzel „Neuesten Text aus hop holen“
 <span class="keyrow"><input type="text" class="hk" name="hk_recv" value="{{.HKRecv}}" placeholder="aus" readonly><button type="button" class="small hkclear">Aus</button></span></label>
 <p class="hint">Ins Feld klicken und die gewünschte Kombination drücken (mit Strg, Alt oder Win). Belegte Kombinationen werden beim Speichern erkannt. Vorschlag: Strg+Alt+C / Strg+Alt+V.</p>
 {{else}}
-<p class="hint">Tastenkürzel: in den Tastatur-Einstellungen des Desktops z. B. <code>wurmloch send</code> (Zwischenablage senden) und <code>wurmloch get --clip</code> (neuesten Text holen) auf eine Tastenkombination legen.</p>
+<p class="hint">Tastenkürzel: in den Tastatur-Einstellungen des Desktops z. B. <code>hop send</code> (Zwischenablage senden) und <code>hop paste --clip</code> (neuesten Text holen) auf eine Tastenkombination legen.</p>
 {{end}}
 </fieldset>
 <div class="row"><input type="checkbox" name="recv" id="r" {{if .C.AutoReceive}}checked{{end}}><label for="r">Empfangenen Text automatisch in die Zwischenablage</label></div>

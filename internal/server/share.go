@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/syncip/wurmloch/internal/store"
+	"github.com/syncip/hop/internal/store"
 )
 
-// Public share links: /s/{token} shows a small page for people without Wurmloch,
+// Public share links: /s/{token} shows a small page for people without hop,
 // /s/{token}/dl delivers the content. A link stops working when the item is
 // unshared, deleted or expires.
 
@@ -19,12 +19,12 @@ var sharePage = template.Must(template.New("share").Parse(`<!doctype html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>{{.Title}} – Wurmloch</title>
+<title>{{.Title}} – hop</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/share.css">
 </head><body>
 <main class="share">
-  <header><img src="/icon.svg" alt="" width="36" height="36"><span>Wurmloch</span></header>
+  <header><img src="/icon.svg" alt="" width="36" height="36"><span>hop</span></header>
   {{if .Missing}}
   <h1>Link nicht mehr gültig</h1>
   <p class="muted">Der Inhalt ist abgelaufen, wurde gelöscht oder nicht mehr geteilt.</p>
@@ -38,6 +38,8 @@ var sharePage = template.Must(template.New("share").Parse(`<!doctype html>
     </div>
   {{else}}
     {{if .IsImage}}<img class="preview" src="{{.DL}}?inline=1" alt="">{{end}}
+    {{if .IsVideo}}<video class="preview" src="{{.DL}}?inline=1" controls preload="metadata" playsinline></video>{{end}}
+    {{if .IsAudio}}<audio class="preview-audio" src="{{.DL}}?inline=1" controls preload="metadata"></audio>{{end}}
     <h1 class="name">{{.Title}}</h1>
     <p class="muted">{{.Size}}</p>
     <a class="button" href="{{.DL}}">Herunterladen</a>
@@ -63,7 +65,7 @@ func (s *Server) shareItem(r *http.Request) (*store.Item, int) {
 }
 
 func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -82,10 +84,13 @@ func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 		expires = it.Expires.UTC().Format("02.01.2006, 15:04") + " UTC"
 		iso = it.Expires.UTC().Format(time.RFC3339)
 	}
+	mime := itemMime(it)
 	_ = sharePage.Execute(w, map[string]any{
 		"Title":      title,
 		"IsText":     it.Kind == "text",
-		"IsImage":    strings.HasPrefix(it.Mime, "image/") && it.Mime != "image/svg+xml",
+		"IsImage":    strings.HasPrefix(mime, "image/") && mime != "image/svg+xml",
+		"IsVideo":    strings.HasPrefix(mime, "video/"),
+		"IsAudio":    strings.HasPrefix(mime, "audio/"),
 		"Text":       it.Text,
 		"Size":       humanBytes(it.Size),
 		"DL":         "/s/" + it.ShareToken + "/dl",
@@ -102,7 +107,7 @@ func (s *Server) handleShareDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	if it.Kind == "text" && r.URL.Query().Get("download") == "1" {
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": "wurmloch-" + it.Created.Format("20060102-150405") + ".txt"}))
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": "hop-" + it.Created.Format("20060102-150405") + ".txt"}))
 	}
 	s.serveItemFile(w, r, it)
 }

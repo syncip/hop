@@ -12,3 +12,5 @@ pre { background:var(--bg); border:1px solid var(--line); border-radius:10px; pa
 .button, button { display:inline-block; background:var(--accent); color:#fff; border:0; border-radius:10px; padding:10px 18px; font:inherit; font-weight:600; text-decoration:none; cursor:pointer; }
 .button.secondary { background:transparent; color:var(--accent); border:1px solid var(--line); }
 .preview { max-width:100%; max-height:50vh; border-radius:10px; display:block; margin:0 auto 8px; }
+.preview-audio { width:100%; margin:0 0 8px; }
+video.preview { width:100%; background:#000; }
