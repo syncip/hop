@@ -39,7 +39,8 @@ const state = {
   revealed: new Set(),
   editing: null, // {id, draft} while a text is being edited
   mask: localStorage.getItem("wl.mask") !== "0",
-  dock: localStorage.getItem("wl.dock") === "1",
+  // dock = the small desktop window: just the items. Remembered per window.
+  dock: sessionStorage.getItem("hop.view") === "dock",
 };
 
 if (!state.deviceId) {
@@ -333,6 +334,8 @@ const ICONS = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   dock: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   external: '<path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
 };
@@ -526,7 +529,11 @@ function renderItem(it) {
       el("button", { class: "linkish small", title: "Mögliches Passwort – Klicken zum Anzeigen", onclick: () => { state.revealed.add(it.id); renderItems(); } }, "anzeigen"));
   } else if (isText) {
     const pre = el("pre", { class: "item-text", title: "Klicken zum Auf-/Zuklappen" }, linkified(it.text));
-    pre.addEventListener("click", () => { if (!getSelection().toString()) pre.classList.toggle("open"); });
+    pre.title = state.dock ? "Klicken zum Kopieren" : "Klicken zum Auf-/Zuklappen";
+    pre.addEventListener("click", () => {
+      if (getSelection().toString()) return;
+      if (state.dock) copyText(it.text); else pre.classList.toggle("open");
+    });
     const url = firstLink(it);
     body = el("div", {}, pre, url && previewCard(url));
   } else {
@@ -831,17 +838,28 @@ document.addEventListener("drop", (e) => {
 
 function applyDock() {
   document.body.classList.toggle("dock", state.dock);
-  const b = $("dock-toggle");
-  b.replaceChildren(icon(state.dock ? "expand" : "dock"));
-  b.title = state.dock ? "Volle Ansicht (Senden, Geräte, Einstellungen)" : "Kompakte Ansicht – nur Inhalte";
+  $("dock-toggle").replaceChildren(icon("menu"));
+  $("dock-add").prepend(icon("plus"));
   if (state.dock) document.querySelector('.tabs button[data-tab="items"]').click();
 }
 
-$("dock-toggle").addEventListener("click", () => {
-  state.dock = !state.dock;
-  localStorage.setItem("wl.dock", state.dock ? "1" : "0");
+// The full menu (sending, search, devices, settings …) opens as its own big window.
+function openFull(tab) {
+  const w = Math.min(1040, screen.availWidth - 40), h = Math.min(720, screen.availHeight - 40);
+  const left = Math.round((screen.availWidth - w) / 2 + (screen.availLeft || 0));
+  const top = Math.round((screen.availHeight - h) / 2 + (screen.availTop || 0));
+  const url = location.pathname + "#view=full" + (tab ? "&tab=" + tab : "");
+  const win = window.open(url, "hop-full", `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
+  if (win) { win.focus(); return; }
+  // popup blocked: switch this window instead
+  state.dock = false;
+  sessionStorage.setItem("hop.view", "full");
   applyDock();
-});
+  if (tab) document.querySelector(`.tabs button[data-tab="${tab}"]`)?.click();
+}
+
+$("dock-toggle").addEventListener("click", () => openFull());
+$("dock-file").addEventListener("change", (e) => { for (const f of e.target.files) uploadFile(f); e.target.value = ""; });
 
 document.addEventListener("paste", (e) => {
   if ($("app").hidden) return;
@@ -893,7 +911,7 @@ function renderLive() {
 }
 
 $("live").addEventListener("click", () => {
-  if (state.dock) { state.dock = false; localStorage.setItem("wl.dock", "0"); applyDock(); }
+  if (state.dock) return openFull("devices");
   document.querySelector('.tabs button[data-tab="devices"]').click();
 });
 
@@ -1005,8 +1023,13 @@ async function deleteUser(u) {
   // Support links like https://server/#key=<uuid>. The desktop client also passes
   // its own device id/name so the window counts as the same device.
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.has("dock")) { state.dock = h.get("dock") === "1"; localStorage.setItem("wl.dock", state.dock ? "1" : "0"); }
+  if (h.has("dock")) sessionStorage.setItem("hop.view", h.get("dock") === "1" ? "dock" : "full");
+  if (h.get("view") === "full") sessionStorage.setItem("hop.view", "full");
+  state.dock = sessionStorage.getItem("hop.view") === "dock";
+  localStorage.removeItem("wl.dock");
   applyDock();
+  const startTab = h.get("tab");
+  if (startTab) setTimeout(() => document.querySelector(`.tabs button[data-tab="${CSS.escape(startTab)}"]`)?.click(), 0);
   if (/^[0-9a-fA-F-]{36}$/.test(h.get("key") || "")) {
     state.key = h.get("key").toLowerCase();
     if (/^[A-Za-z0-9_-]{4,64}$/.test(h.get("device") || "")) {

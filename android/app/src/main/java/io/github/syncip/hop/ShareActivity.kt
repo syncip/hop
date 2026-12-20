@@ -1,4 +1,4 @@
-package io.github.syncip.wurmloch
+package io.github.syncip.hop
 
 import android.content.Intent
 import android.net.Uri
@@ -36,7 +36,7 @@ class ShareActivity : ComponentActivity() {
             return
         }
         setContent {
-            WurmlochTheme {
+            HopTheme {
                 AlertDialog(
                     onDismissRequest = {},
                     title = { Text("An hop senden") },
@@ -55,7 +55,7 @@ class ShareActivity : ComponentActivity() {
             }
         }
         val ctx = applicationContext
-        val app = application as WurmlochApp
+        val app = application as HopApp
         // Run in the application scope so uploads continue when the dialog is closed.
         app.scope.launch {
             try {

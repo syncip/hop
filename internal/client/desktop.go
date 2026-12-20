@@ -26,7 +26,7 @@ func OpenURL(u string) error {
 // Window sizes (device-independent pixels): docked = only the items, full = everything.
 const (
 	dockW, dockH = 430, 470
-	fullW, fullH = 440, 720
+	fullW, fullH = 1040, 720
 )
 
 // OpenAppWindow opens a URL as a small standalone app window (Edge/Chrome --app)
@@ -58,7 +58,8 @@ func OpenAppWindow(u string, appW, appH int) error {
 		if dir, err := os.UserCacheDir(); err == nil {
 			args = append(args, "--user-data-dir="+filepath.Join(dir, "hop", "window"))
 		}
-		if x, y, ok := cornerPosition(appW, appH); ok {
+		// small windows sit in the lower right corner, big ones where the browser puts them
+		if x, y, ok := cornerPosition(appW, appH); ok && appW <= 600 {
 			args = append(args, fmt.Sprintf("--window-position=%d,%d", x, y))
 		}
 		return hide(exec.Command(p, args...)).Start()

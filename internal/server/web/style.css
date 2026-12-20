@@ -206,22 +206,58 @@ label.check input { width: auto; }
 .lp-site { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dock-toggle { width: 30px; height: 30px; }
 
-/* dock mode: just the items and the online count */
+/* ---------- dock: the small desktop window – a quiet, flat list ---------- */
+#dock-add, #dock-toggle { display: none; }
+body.dock #dock-add, body.dock #dock-toggle { display: inline-flex; }
 body.dock .composer, body.dock .tabs, body.dock .filter, body.dock .tab-head, body.dock #whoami { display: none; }
-body.dock main { padding: 8px; }
-body.dock .topbar { padding: 6px 10px; }
-body.dock .brand { font-size: 15px; }
-body.dock .logo { width: 20px; height: 20px; }
-body.dock .items { gap: 6px; }
-body.dock .item { padding: 8px 9px; gap: 8px; border-radius: 10px; }
-body.dock .item-icon { width: 30px; height: 30px; font-size: 10px; border-radius: 7px; }
-body.dock .item-text { font-size: 13.5px; max-height: 4.4em; }
-body.dock .item-preview { max-height: 120px; }
-body.dock .item-media { max-height: 180px; }
+body.dock { background: var(--card); }
+body.dock .topbar { padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--line); }
+body.dock .brand { font-size: 14px; font-weight: 650; gap: 6px; }
+body.dock .logo { width: 18px; height: 18px; }
+body.dock .top-right { gap: 2px; }
+body.dock .live { background: none; padding: 3px 6px; font-size: 12px; }
+body.dock .live.on { background: none; }
+body.dock main { padding: 0; max-width: none; }
+body.dock .items { gap: 0; }
+body.dock .item { position: relative; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 8px 12px; gap: 10px; background: none; }
+body.dock .item:hover { background: var(--bg); }
+body.dock .item.new { animation: none; }
+body.dock .item-icon { width: 28px; height: 28px; font-size: 9px; border-radius: 6px; }
+body.dock .item-text { font-size: 13.5px; line-height: 1.35; max-height: 2.7em; cursor: copy; }
+body.dock .item-file { font-size: 13.5px; font-weight: 500; }
+body.dock .item-preview { max-height: 90px; margin-top: 6px; }
+body.dock .item-media { width: auto; max-width: 100%; height: 120px; margin-top: 6px; }
+body.dock .item-audio { height: 30px; margin-top: 6px; max-width: 280px; }
+body.dock .item-foot { margin-top: 2px; }
+body.dock .item-foot .meta { padding-bottom: 0; }
+body.dock .meta { font-size: 11.5px; gap: 6px; }
+body.dock .meta > :not([data-ago]):not(.from):not(.shared) { display: none; }
+body.dock .meta .from::before { content: "· "; }
+body.dock .meta .from { color: var(--muted); }
+/* actions only appear on hover, floating at the right edge */
+body.dock .actions { position: absolute; top: 4px; right: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1px; box-shadow: 0 2px 8px rgb(0 0 0 / .12); opacity: 0; pointer-events: none; transition: opacity .12s; }
+body.dock .item:hover .actions, body.dock .item:focus-within .actions, body.dock .item.editing .actions { opacity: 1; pointer-events: auto; }
 body.dock .ib { width: 28px; height: 28px; }
 body.dock .ic { width: 16px; height: 16px; }
-body.dock .meta .from { display: none; }
-body.dock .lp-thumb { width: 72px; height: 40px; }
+body.dock .lp { margin-top: 6px; padding: 4px; gap: 8px; border-radius: 8px; }
+body.dock .lp-thumb { width: 64px; height: 36px; }
+body.dock .lp-title { font-size: 12.5px; -webkit-line-clamp: 1; }
+body.dock .empty { padding: 40px 16px; font-size: 13px; }
+body.dock .item-secret .dots { font-size: 13px; }
 body.dock .composer:has(#uploads:not(:empty)) { display: block; position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 10; }
 body.dock .composer:has(#uploads:not(:empty)) > :not(#uploads) { display: none; }
+
+/* ---------- big window / desktop browser: sidebar menu ---------- */
+@media (min-width: 820px) {
+  body:not(.dock) main { max-width: 1100px; display: grid; grid-template-columns: 190px minmax(0, 1fr); column-gap: 28px; align-items: start; padding: 24px 28px; }
+  body:not(.dock) .tabs { grid-column: 1; grid-row: 1 / span 9; flex-direction: column; gap: 2px; margin: 0; border: none; position: sticky; top: 76px; }
+  body:not(.dock) .tabs button { justify-content: space-between; border: none; border-radius: 8px; padding: 9px 12px; text-align: left; }
+  body:not(.dock) .tabs button:hover { background: var(--accent-soft); color: var(--fg); }
+  body:not(.dock) .tabs button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  body:not(.dock) .composer, body:not(.dock) .tab { grid-column: 2; }
+  body:not(.dock) .composer { margin-bottom: 18px; }
+  body:not(.dock):has(#tab-items[hidden]) .composer { display: none; }
+  body:not(.dock) .item-media { width: auto; max-width: min(100%, 560px); }
+  body:not(.dock) .item-audio { max-width: 460px; }
+}
 body.drag::after { content: "Dateien loslassen zum Senden"; position: fixed; inset: 8px; border: 2px dashed var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--accent-soft) 85%, transparent); display: grid; place-items: center; font-weight: 600; color: var(--accent); z-index: 40; pointer-events: none; }

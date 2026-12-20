@@ -50,13 +50,6 @@ jobs:
           build linux arm 7 hop-server
           build linux arm 7 hop
           build windows amd64 "" hop-server
-          # Compatibility: clients up to v0.3 (then called "Wurmloch") look for these names
-          # and a binary called "wurmloch" inside – give them the new hop binary.
-          for a in amd64 arm64 armv7; do
-            t=$(mktemp -d); tar -xzf "dist/hop_linux_$a.tar.gz" -C "$t"; mv "$t/hop" "$t/wurmloch"
-            tar -czf "dist/wurmloch_linux_$a.tar.gz" -C "$t" .; rm -rf "$t"
-          done
-          ls -la dist
       - uses: actions/upload-artifact@v5
         with:
           name: linux
@@ -98,13 +91,6 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$num" "/DSrcDir=..\..\dist\windows" packaging\windows\hop.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
-          # Compatibility for clients up to v0.3 ("Wurmloch"): same files under the old names.
-          New-Item -ItemType Directory -Force dist/legacy | Out-Null
-          Copy-Item dist/windows/hop.exe dist/legacy/wurmloch.exe
-          Copy-Item dist/windows/hop-cli.exe dist/legacy/wurmloch-cli.exe
-          Compress-Archive -Force dist/legacy/* dist/wurmloch_windows_amd64.zip
-          Copy-Item dist/hop-setup.exe dist/Wurmloch-Setup.exe
-          Get-ChildItem dist
       - uses: actions/upload-artifact@v5
         with:
           name: windows
@@ -128,29 +114,28 @@ jobs:
       - name: Build APK
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          WURMLOCH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          WURMLOCH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          WURMLOCH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          HOP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          HOP_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          HOP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -e
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            export WURMLOCH_KEYSTORE="$RUNNER_TEMP/release.keystore"
+            export HOP_KEYSTORE="$RUNNER_TEMP/release.keystore"
           else
             echo "::warning::Kein Signatur-Schlüssel hinterlegt – APK wird mit Debug-Schlüssel signiert."
           fi
           V="${TAG#v}"
           IFS=. read -r MA MI PA <<< "${V%%-*}"
-          export WURMLOCH_VERSION="$V"
-          export WURMLOCH_VERSION_CODE=$(( ${MA:-0} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))
-          [ "$WURMLOCH_VERSION_CODE" -gt 0 ] || export WURMLOCH_VERSION_CODE=1
+          export HOP_VERSION="$V"
+          export HOP_VERSION_CODE=$(( ${MA:-0} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))
+          [ "$HOP_VERSION_CODE" -gt 0 ] || export HOP_VERSION_CODE=1
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
           mkdir -p ../dist
           cp app/build/outputs/apk/release/app-release.apk ../dist/hop-android.apk
           # compatibility: the app up to v0.3 looks for this name
-          cp ../dist/hop-android.apk ../dist/Wurmloch-android.apk
       - uses: actions/upload-artifact@v5
         with:
           name: android
@@ -233,7 +218,6 @@ jobs:
 
           **Android:** `hop-android.apk` herunterladen und installieren.
 
-          <sub>Dateien mit „wurmloch“ im Namen sind nur für die automatische Aktualisierung älterer Versionen da.</sub>
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber

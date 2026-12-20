@@ -139,8 +139,8 @@ func (a *app) onReady() {
 	a.mUpdate = systray.AddMenuItem("Update installieren", "Neue Version herunterladen, installieren und neu starten")
 	a.mUpdate.Hide()
 	systray.AddSeparator()
-	a.mOpen = systray.AddMenuItem("hop öffnen", "Kompaktes Fenster mit allen Inhalten (auch: Linksklick aufs Symbol)")
-	a.mOpenFull = systray.AddMenuItem("Volle Ansicht öffnen", "Senden, Geräte, Verbinden und Einstellungen")
+	a.mOpen = systray.AddMenuItem("hop öffnen", "Mini-Fenster mit allen Inhalten (auch: Linksklick aufs Symbol)")
+	a.mOpenFull = systray.AddMenuItem("Menü öffnen", "Großes Fenster: Senden, Suche, Geräte, Verbinden, Einstellungen")
 	// left click on the tray icon opens the compact window, right click the menu
 	systray.SetOnTapped(func() { a.openUI(true) })
 	popup.OnClick(func() { a.openUI(true) }) // clicking the clipboard popup opens hop

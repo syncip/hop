@@ -1,4 +1,4 @@
-package io.github.syncip.wurmloch
+package io.github.syncip.hop
 
 import android.Manifest
 import android.content.Intent
@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
             override fun onStart(owner: LifecycleOwner) = vm.onStart()
             override fun onStop(owner: LifecycleOwner) = vm.onStop()
         })
-        setContent { WurmlochTheme { Root(vm) } }
+        setContent { HopTheme { Root(vm) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -91,7 +91,7 @@ private fun MainViewModel.disconnectForRepair() {
 private val Purple = Color(0xFF6A4CFF)
 
 @Composable
-fun WurmlochTheme(content: @Composable () -> Unit) {
+fun HopTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val scheme = if (dark) darkColorScheme(
         primary = Color(0xFF8B73FF), onPrimary = Color.White,
@@ -215,7 +215,7 @@ fun Logo(size: Int) {
 }
 
 @Composable
-private fun painterResourceStat() = androidx.compose.ui.res.painterResource(R.drawable.ic_stat_wurmloch)
+private fun painterResourceStat() = androidx.compose.ui.res.painterResource(R.drawable.ic_stat_hop)
 
 // ---------------- main ----------------
 

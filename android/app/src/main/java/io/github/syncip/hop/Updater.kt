@@ -1,4 +1,4 @@
-package io.github.syncip.wurmloch
+package io.github.syncip.hop
 
 import android.content.Context
 import android.content.Intent

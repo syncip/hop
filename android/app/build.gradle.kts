@@ -4,29 +4,33 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-fun prop(name: String): String? =
+fun prop1(name: String): String? =
     System.getenv(name)?.takeIf { it.isNotBlank() } ?: (project.findProperty(name) as? String)?.takeIf { it.isNotBlank() }
 
+// HOP_* settings; older local setups may still use WURMLOCH_*
+fun prop(name: String): String? = prop1("HOP_$name") ?: prop1("WURMLOCH_$name")
+
 android {
-    namespace = "io.github.syncip.wurmloch"
+    namespace = "io.github.syncip.hop"
     compileSdk = 37
 
     defaultConfig {
+        // kept from the Wurmloch days: a different id would be a different app (no updates)
         applicationId = "io.github.syncip.wurmloch"
         minSdk = 26
         targetSdk = 36
-        versionCode = prop("WURMLOCH_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = prop("WURMLOCH_VERSION") ?: "0.1.0-dev"
+        versionCode = prop("VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = prop("VERSION") ?: "0.1.0-dev"
     }
 
     signingConfigs {
         create("release") {
-            val store = prop("WURMLOCH_KEYSTORE")
+            val store = prop("KEYSTORE")
             if (store != null && file(store).exists()) {
                 storeFile = file(store)
-                storePassword = prop("WURMLOCH_KEYSTORE_PASSWORD")
-                keyAlias = prop("WURMLOCH_KEY_ALIAS") ?: "wurmloch"
-                keyPassword = prop("WURMLOCH_KEY_PASSWORD") ?: prop("WURMLOCH_KEYSTORE_PASSWORD")
+                storePassword = prop("KEYSTORE_PASSWORD")
+                keyAlias = prop("KEY_ALIAS") ?: "wurmloch" // alias inside the existing keystore
+                keyPassword = prop("KEY_PASSWORD") ?: prop("KEYSTORE_PASSWORD")
             }
         }
     }

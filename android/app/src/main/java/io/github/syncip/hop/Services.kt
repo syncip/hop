@@ -1,4 +1,4 @@
-package io.github.syncip.wurmloch
+package io.github.syncip.hop
 
 import android.app.Activity
 import android.app.Application
@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 const val CH_SYNC = "sync"
 const val CH_INCOMING = "incoming"
 
-class WurmlochApp : Application() {
+class HopApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onCreate() {
@@ -99,7 +99,7 @@ class SyncService : Service() {
 
     private fun scheduleUpdateCheck(delay: Long) {
         handler.postDelayed({
-            (application as WurmlochApp).scope.launch {
+            (application as HopApp).scope.launch {
                 val u = runCatching { Updater.check(this@SyncService) }.getOrNull()
                 if (u != null && Prefs(this@SyncService).notifiedUpdate != u.tag) {
                     Prefs(this@SyncService).notifiedUpdate = u.tag
@@ -113,7 +113,7 @@ class SyncService : Service() {
     private fun notifyUpdate(u: AppUpdate) {
         val open = PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CH_INCOMING)
-            .setSmallIcon(R.drawable.ic_stat_wurmloch)
+            .setSmallIcon(R.drawable.ic_stat_hop)
             .setContentTitle("hop ${u.tag} ist verfügbar")
             .setContentText("Tippen, um zu aktualisieren")
             .setContentIntent(open)
@@ -144,7 +144,7 @@ class SyncService : Service() {
         }
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CH_INCOMING)
-            .setSmallIcon(R.drawable.ic_stat_wurmloch)
+            .setSmallIcon(R.drawable.ic_stat_hop)
             .setContentTitle("Datei in hop: ${item.fileName}")
             .setContentText("von ${item.deviceName} · ${humanSize(item.size)}")
             .setContentIntent(open)
@@ -164,7 +164,7 @@ class SyncService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CH_SYNC)
-            .setSmallIcon(R.drawable.ic_stat_wurmloch)
+            .setSmallIcon(R.drawable.ic_stat_hop)
             .setContentTitle("hop")
             .setContentText(text)
             .setOngoing(true)
@@ -189,7 +189,7 @@ class ClipSendActivity : Activity() {
             finish()
             return
         }
-        val app = application as WurmlochApp
+        val app = application as HopApp
         val ctx = applicationContext
         app.scope.launch {
             try {

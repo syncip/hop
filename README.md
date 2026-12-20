@@ -27,7 +27,7 @@ Selbst gehostet auf deinem eigenen Server, ohne Nutzerkonten – ein Schlüssel 
 | Plattform | Was du bekommst |
 |---|---|
 | **Server** (Ubuntu/Debian) | Ein einziges Programm + Weboberfläche, systemd-Dienst oder Docker, optional automatisches HTTPS (Caddy) |
-| **Windows** | Tray-App mit Auto-Sync, kompaktem Dock-Fenster, eigenem Popup, Tastenkürzeln, „Senden an → hop“, Kommandozeile – als Installer **oder portabel** |
+| **Windows** | Tray-App mit Auto-Sync, minimalem Mini-Fenster plus großem Menü-Fenster, eigenem Popup, Tastenkürzeln, „Senden an → hop“, Kommandozeile – als Installer **oder portabel** |
 | **Linux** (Debian/Ubuntu) | Tray-App (X11/Wayland), Kommandozeile, Hintergrund-Dienst für Headless-Systeme |
 | **Android** | App mit Teilen-Ziel, Schnelleinstellungs-Kachel, QR-Kopplung, Player, optionaler Hintergrund-Sync |
 | **Browser** | Vollständige Weboberfläche (Drag & Drop, Strg+V für Dateien/Bilder, Nutzerverwaltung) |
@@ -116,9 +116,9 @@ Jeder Inhalt hat eine Symbolleiste: **Kopieren** (bzw. Herunterladen), **Teilen*
 ### Windows / Linux (Tray)
 Das hop-Symbol im Infobereich zeigt den Verbindungsstatus. Kopierter Text wird automatisch geteilt, empfangener Text landet automatisch in der Zwischenablage.
 
-- **Linksklick** auf das Symbol öffnet das **Dock-Fenster** (430 × 470, unten rechts über der Taskleiste): nur die Inhalte und oben die Zahl der Geräte online. Dateien einfach irgendwo ins Fenster ziehen. Das Symbol oben rechts schaltet auf die volle Ansicht (mit Senden, Suche, Geräten, Einstellungen) und zurück.
-- **Rechtsklick** öffnet das Menü: Dock oder volle Ansicht öffnen, Zwischenablage/Dateien senden, die letzten 10 Inhalte kopieren bzw. herunterladen, Auto-Sync, Popup und Autostart umschalten.
-- **Popup:** Wird etwas in die Zwischenablage übernommen, erscheint unter Windows ein kleines, lautloses hop-Popup unten rechts (eigenes Fenster, keine PowerShell, stiehlt keinen Fokus). Ein Klick öffnet das Dock-Fenster. Abschaltbar im Tray-Menü oder in den Einstellungen. Linux nutzt die Desktop-Benachrichtigungen.
+- **Linksklick** auf das Symbol öffnet das **Mini-Fenster** (430 × 470, unten rechts über der Taskleiste): eine schlichte Liste der Inhalte und die Zahl der Geräte online. Klick auf einen Text kopiert ihn, die Symbole (Kopieren, Teilen, Bearbeiten, Löschen) erscheinen beim Darüberfahren. Dateien ins Fenster ziehen, mit Strg+V einfügen oder über **+** wählen. **☰** öffnet das große Menü-Fenster mit Senden, Suche, Geräten, Verbinden und Einstellungen.
+- **Rechtsklick** öffnet das Menü: Mini-Fenster oder großes Menü öffnen, Zwischenablage/Dateien senden, die letzten 10 Inhalte kopieren bzw. herunterladen, Auto-Sync, Popup und Autostart umschalten.
+- **Popup:** Wird etwas in die Zwischenablage übernommen, erscheint unter Windows ein kleines, lautloses hop-Popup unten rechts (eigenes Fenster, keine PowerShell, stiehlt keinen Fokus). Ein Klick öffnet das Mini-Fenster. Abschaltbar im Tray-Menü oder in den Einstellungen. Linux nutzt die Desktop-Benachrichtigungen.
 
 ### Kommandozeile
 
@@ -133,7 +133,7 @@ hop list                            Inhalte anzeigen
 hop get 3 --clip                    Text Nr. 3 in die Zwischenablage legen
 hop rm 2  |  hop rm --all           löschen
 hop devices                         verbundene Geräte
-hop open [--dock]                   Fenster öffnen
+hop open [--dock]                   großes Menü (bzw. Mini-Fenster) öffnen
 hop watch                           Zwischenablage ohne Tray synchronisieren
 hop setup  |  hop pair LINK         einrichten
 hop update                          auf neue Version aktualisieren
@@ -220,7 +220,7 @@ Eigener Reverse-Proxy (nginx, Traefik …): auf `127.0.0.1:7420` weiterleiten, W
 
 hop ist Wurmloch unter neuem Namen. Alle Schlüssel bleiben gültig, Inhalte bleiben erhalten.
 
-- **Clients (Windows, Linux, Android):** aktualisieren sich wie gewohnt über den Update-Hinweis. Windows übernimmt Konfiguration, Autostart, Startmenü und „Senden an“; der Befehl `wurmloch` bleibt unter Linux als Verweis auf `hop` erhalten. Die Android-App wird einfach aktualisiert (gleiche App, neuer Name).
+- **Clients (Windows, Linux, Android):** Wurmloch-Versionen bis v0.3 finden das Update auf hop nur bis einschließlich [v0.4.0](https://github.com/syncip/hop/releases/tag/v0.4.0). Wer später umsteigt, installiert hop einmal von Hand (Installer, Skript oder APK von oben) – Einstellungen und Schlüssel werden übernommen. Windows übernimmt Konfiguration, Autostart, Startmenü und „Senden an“; der Befehl `wurmloch` bleibt unter Linux als Verweis auf `hop` erhalten. Die Android-App wird einfach aktualisiert (gleiche App, neuer Name).
 - **Server mit Install-Skript:** das neue Install-Skript (siehe oben) einmal ausführen. Es verschiebt `/var/lib/wurmloch` nach `/var/lib/hop`, übernimmt `/etc/wurmloch/server.env` (als `HOP_*`), die Caddy-Konfiguration und richtet den Dienst `hop` ein.
 - **Server mit Docker:** die neue `docker-compose.yml` herunterladen und `docker compose up -d --remove-orphans` ausführen. Das Daten-Volume heißt weiterhin `wurmloch-data`, Einträge mit `WURMLOCH_*` in der `.env` gelten weiter.
 

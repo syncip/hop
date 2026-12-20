@@ -1,4 +1,4 @@
-package io.github.syncip.wurmloch
+package io.github.syncip.hop
 
 import android.content.Context
 import android.net.Uri
@@ -22,6 +22,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class Prefs(context: Context) {
+    // file name kept from the Wurmloch days so existing settings survive updates
     private val sp = context.getSharedPreferences("wurmloch", Context.MODE_PRIVATE)
 
     var server: String
