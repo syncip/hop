@@ -1,5 +1,5 @@
 // Package winui makes hop's windows look and behave like parts of Windows 11:
-// Mica and acrylic backgrounds, rounded corners, the system's accent color, light
+// acrylic backgrounds, rounded corners, the system's accent color, light
 // and dark mode, and the main window that hosts the web UI.
 package winui
 
@@ -29,8 +29,7 @@ var (
 type Backdrop uint32
 
 const (
-	Mica    Backdrop = 2 // main windows
-	Acrylic Backdrop = 3 // short-lived panels
+	Acrylic Backdrop = 3 // glass: shows what is behind the window, blurred
 )
 
 const themeKey = `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
@@ -57,7 +56,7 @@ func Dark() bool {
 
 func build() uint32 { return windows.RtlGetVersion().BuildNumber }
 
-// HasBackdrop reports whether Windows draws Mica and acrylic (Windows 11 22H2 or
+// HasBackdrop reports whether Windows draws acrylic (Windows 11 22H2 or
 // newer, with transparency effects switched on).
 func HasBackdrop() bool { return build() >= 22621 && dword("EnableTransparency", 1) != 0 }
 

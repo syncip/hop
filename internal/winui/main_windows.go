@@ -43,6 +43,7 @@ const (
 	wmSettingChange = 0x001A
 	wmGetMinMaxInfo = 0x0024
 	wmSetIcon       = 0x0080
+	wmNcActivate    = 0x0086
 	wmDpiChanged    = 0x02E0
 	wmRun           = 0x8000 + 7
 	mainStyle       = 0x00CF0000 | 0x02000000 // WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN
@@ -165,7 +166,7 @@ func mainLoop(ready chan<- error) {
 	pSystemParametersInfoW.Call(0x0030, 0, uintptr(unsafe.Pointer(&wa)), 0) // SPI_GETWORKAREA
 	w, hh := min(scaled(h, mainW), wa.Right-wa.Left), min(scaled(h, mainH), wa.Bottom-wa.Top)
 	pSetWindowPos.Call(h, 0, uintptr(wa.Left+(wa.Right-wa.Left-w)/2), uintptr(wa.Top+(wa.Bottom-wa.Top-hh)/2), uintptr(w), uintptr(hh), 0x4|0x10) // NOZORDER|NOACTIVATE
-	Style(h, Mica)
+	Style(h, Acrylic)
 	pSendMessageW.Call(h, wmSetIcon, 0, Icon(int(scaled(h, 16))))
 	pSendMessageW.Call(h, wmSetIcon, 1, Icon(int(scaled(h, 32))))
 
@@ -235,6 +236,8 @@ func mainProc(h uintptr, msg uint32, wp, lp uintptr) uintptr {
 		if web != nil {
 			_ = web.NotifyParentWindowPositionChanged()
 		}
+	case wmNcActivate:
+		wp = 1 // Windows would replace the glass with a plain color in the background
 	case wmSetFocus:
 		if web != nil {
 			web.Focus()
@@ -250,7 +253,7 @@ func mainProc(h uintptr, msg uint32, wp, lp uintptr) uintptr {
 		return 0
 	case wmSettingChange:
 		if ThemeChanged(lp) {
-			Rethemed(h, Mica, web, "main")
+			Rethemed(h, Acrylic, web, "main")
 		}
 	case wmClose:
 		pShowWindow.Call(h, 0)

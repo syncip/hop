@@ -58,6 +58,7 @@ const (
 	wmSetting    = 0x001A
 	wmTimer      = 0x0113
 	wmActivate   = 0x0006
+	wmNcActivate = 0x0086
 	wmClose      = 0x0010
 	wmApp        = 0x8000
 	wmRun        = wmApp + 7
@@ -310,6 +311,8 @@ func wndProc(h uintptr, msg uint32, wp, lp uintptr) uintptr {
 		if web != nil {
 			web.Resize()
 		}
+	case wmNcActivate:
+		wp = 1 // keep the glass, also while a dialog of hop has the focus
 	case wmActivate:
 		if debug {
 			println("WM_ACTIVATE", wp&0xFFFF, lp, ownWindow(lp))

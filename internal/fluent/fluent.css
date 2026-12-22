@@ -64,10 +64,14 @@ html.win {
     --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23ccc' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
   }
 }
-html.win.backdrop { background: transparent; } /* Mica / acrylic of the window shows through */
-/* acrylic alone is too see-through for text, so the list gets a tint on top */
-html.win.flyout.backdrop { background: rgb(243 243 243 / .7); }
-@media (prefers-color-scheme: dark) { html.win.flyout.backdrop { background: rgb(32 32 32 / .75); } }
+html.win.backdrop { background: transparent; }
+/* Glass: the acrylic of the window stays clearly visible behind translucent cards.
+   The tint only keeps text readable when something of the opposite brightness is behind. */
+html.win.backdrop { background: rgb(243 243 243 / .15); --layer: rgb(255 255 255 / .3); --card: rgb(255 255 255 / .5); --card-hover: rgb(255 255 255 / .68); --line: rgb(0 0 0 / .07); --muted: rgb(0 0 0 / .68); --faint: rgb(0 0 0 / .52); }
+@media (prefers-color-scheme: dark) {
+  html.win.backdrop { background: rgb(28 28 28 / .5); --layer: rgb(255 255 255 / .035); --card: rgb(255 255 255 / .07); --card-hover: rgb(255 255 255 / .11); --line: rgb(255 255 255 / .07); --muted: rgb(255 255 255 / .8); --faint: rgb(255 255 255 / .6); }
+}
+.win.backdrop :is(.card-menu, .toast, dialog.ask) { background: color-mix(in srgb, var(--menu) 72%, transparent); backdrop-filter: blur(30px) saturate(1.4); }
 html.win body { margin: 0; background: none; color: var(--fg); cursor: default; user-select: none; -webkit-font-smoothing: auto; }
 html.win * { box-sizing: border-box; }
 .win [hidden] { display: none !important; }

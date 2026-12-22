@@ -1104,6 +1104,23 @@ $("live").addEventListener("click", () => {
   document.querySelector('.tabs button[data-tab="devices"]').click();
 });
 
+// After an update of the server an open page would keep its old look and code. It
+// is loaded again, but never while something is being typed, edited or uploaded.
+let staleTimer;
+async function checkVersion() {
+  try {
+    const me = await api("GET", "/api/v1/me");
+    if (!state.me?.server?.version || me.server.version === state.me.server.version) return;
+  } catch { return; }
+  clearInterval(staleTimer);
+  const reload = () => {
+    if (state.editing || $("text").value || $("uploads").children.length || document.querySelector("dialog[open]")) return;
+    location.reload();
+  };
+  staleTimer = setInterval(reload, 5000);
+  reload();
+}
+
 function connectWS() {
   if (state.ws) { state.ws.onclose = null; state.ws.close(); }
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -1114,6 +1131,7 @@ function connectWS() {
     state.wsRetry = 0;
     setLive(true);
     loadItems().catch(() => {}); // resync after reconnects
+    checkVersion();
   };
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
