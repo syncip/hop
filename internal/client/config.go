@@ -27,6 +27,8 @@ type Config struct {
 	NoUpdateCheck bool `json:"no_update_check,omitempty"`
 	// NoClipPopup disables the small popup shown when the clipboard was synced.
 	NoClipPopup bool `json:"no_clip_popup,omitempty"`
+	// NoTaskbar disables the display next to the system icons on the Windows 11 taskbar.
+	NoTaskbar bool `json:"no_taskbar,omitempty"`
 	// ShowSecrets shows texts that look like passwords in clear (default: masked).
 	ShowSecrets bool `json:"show_secrets,omitempty"`
 	// Global shortcuts (Windows): "" = default, "aus" = off.

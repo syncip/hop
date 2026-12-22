@@ -13,6 +13,7 @@ import (
 
 	"github.com/syncip/hop/internal/fluent"
 	"github.com/syncip/hop/internal/hotkey"
+	"github.com/syncip/hop/internal/taskbar"
 	"github.com/syncip/hop/internal/version"
 )
 
@@ -55,8 +56,9 @@ var settingsTpl = template.Must(template.New("s").Funcs(template.FuncMap{"css": 
 {{end}}
 
 <h2>Anzeige</h2>
+{{if .Taskbar}}<div class="set"><i class="fi">&#xE90E;</i><div class="t">In der Taskleiste anzeigen<span class="d">Der neueste Inhalt neben den Systemsymbolen. Klick: Liste, Mittelklick: kopieren, Dateien darauf ziehen: senden</span></div>{{template "toggle" .TBar}}</div>{{end}}
 <div class="set"><i class="fi">&#xED1A;</i><div class="t">Mögliche Passwörter verdecken<span class="d">Texte, die wie Passwörter oder Schlüssel aussehen, erscheinen im Tray-Menü und in Hinweisen als ••••</span></div>{{template "toggle" .TMask}}</div>
-<div class="set"><i class="fi">&#xEA8F;</i><div class="t">Kurzer Hinweis beim Senden und Empfangen<span class="d">Lautlos und ohne Eintrag im Benachrichtigungscenter</span></div>{{template "toggle" .TPopup}}</div>
+<div class="set"><i class="fi">&#xEA8F;</i><div class="t">Kurzer Hinweis beim Senden und Empfangen<span class="d">Lautlos und ohne Eintrag im Benachrichtigungscenter{{if .Taskbar}}. Entfällt, solange die Anzeige in der Taskleiste zu sehen ist{{end}}</span></div>{{template "toggle" .TPopup}}</div>
 
 <h2>Start und Updates</h2>
 <div class="set"><i class="fi">&#xE7E8;</i><div class="t">Beim Anmelden starten</div>{{template "toggle" .TStart}}</div>
@@ -170,6 +172,8 @@ func (s *SettingsUI) data() map[string]any {
 		"TRecv":   toggle{"recv", "Empfangenen Text in die Zwischenablage übernehmen", c.AutoReceive},
 		"TMask":   toggle{"mask", "Mögliche Passwörter verdecken", !c.ShowSecrets},
 		"TPopup":  toggle{"popup", "Kurzer Hinweis beim Senden und Empfangen", !c.NoClipPopup},
+		"Taskbar": taskbar.Supported(),
+		"TBar":    toggle{"taskbar", "In der Taskleiste anzeigen", !c.NoTaskbar},
 		"TStart":  toggle{"autostart", "Beim Anmelden starten", AutostartEnabled()},
 		"TUpdate": toggle{"updates", "Automatisch nach Updates suchen", !c.NoUpdateCheck},
 		"HList":   hotkeyField{"hk_hist", "hop-Liste öffnen", "Wie Win+V: Ein Klick auf einen Eintrag fügt ihn ein", orOff(c.HistoryHotkey())},
@@ -262,6 +266,8 @@ func (s *SettingsUI) set(name, v string) (string, error) {
 		c.ShowSecrets = !on
 	case "popup":
 		c.NoClipPopup = !on
+	case "taskbar":
+		c.NoTaskbar = !on
 	case "updates":
 		c.NoUpdateCheck = !on
 	case "autostart":

@@ -21,6 +21,7 @@ import (
 	"github.com/syncip/hop/internal/flyout"
 	"github.com/syncip/hop/internal/hotkey"
 	"github.com/syncip/hop/internal/popup"
+	"github.com/syncip/hop/internal/taskbar"
 	"github.com/syncip/hop/internal/update"
 	"github.com/syncip/hop/internal/version"
 	"github.com/syncip/hop/internal/winui"
@@ -183,6 +184,7 @@ func (a *app) onReady() {
 	go a.loop()
 	go a.updateLoop()
 	a.applyHotkeys()
+	a.applyTaskbar()
 
 	if a.cfg.Configured() {
 		a.start()
@@ -265,13 +267,11 @@ func (a *app) start() {
 	a.agent = ag
 	ag.OnChange = func() { a.render(ag) }
 	ag.OnSent = func(it client.Item) {
-		if !a.cfg.NoClipPopup {
-			client.NotifyClip("An hop gesendet", a.popupText(it))
-		}
+		a.notice("Gesendet", "An hop gesendet", a.popupText(it))
 	}
 	ag.OnIncoming = func(it client.Item) {
-		if it.Kind == "text" && a.cfg.AutoReceive && !a.cfg.NoClipPopup {
-			client.NotifyClip("In die Zwischenablage kopiert", a.popupText(it)+"\nvon "+it.DeviceName)
+		if it.Kind == "text" && a.cfg.AutoReceive {
+			a.notice("Bereit zum Einfügen", "In die Zwischenablage kopiert", a.popupText(it)+"\nvon "+it.DeviceName)
 		}
 		if it.Kind == "file" {
 			client.Notify("Datei in hop: "+it.FileName, fmt.Sprintf("von %s · %s – über das Tray-Menü herunterladen", it.DeviceName, human(it.Size)))
@@ -299,6 +299,45 @@ func (a *app) flyoutURL() string {
 	return client.ClientURL(a.cfg, url.Values{"dock": {"1"}, "flyout": {"1"}})
 }
 
+// notice confirms a sync: on the taskbar display if it can be seen, else as a popup.
+func (a *app) notice(short, title, body string) {
+	if taskbar.Visible() {
+		taskbar.Flash(short)
+	} else if !a.cfg.NoClipPopup {
+		client.NotifyClip(title, body)
+	}
+}
+
+// applyTaskbar shows or hides the display on the taskbar.
+func (a *app) applyTaskbar() {
+	if a.cfg.NoTaskbar || !a.cfg.Configured() {
+		taskbar.Stop()
+		return
+	}
+	taskbar.Start(iconPNG, taskbar.Handlers{
+		Open:  func() { a.openUI(true) },
+		Copy:  a.copyNewest,
+		Files: a.sendPaths,
+	})
+}
+
+// copyNewest copies the newest text again or downloads the newest file.
+func (a *app) copyNewest() {
+	ag := a.currentAgent()
+	if ag == nil {
+		return
+	}
+	items := ag.Items()
+	if len(items) == 0 {
+		return
+	}
+	if items[0].Kind == "text" {
+		a.hotkeyReceive()
+	} else {
+		a.useSlot(0)
+	}
+}
+
 func (a *app) popupText(it client.Item) string {
 	if !a.cfg.ShowSecrets && client.LooksLikeSecret(it.Text) {
 		return "•••••••• (mögliches Passwort, verdeckt)"
@@ -316,6 +355,7 @@ func (a *app) optionChanged() {
 	setChecked(a.mAutoSend, a.cfg.AutoSend)
 	setChecked(a.mAutoRecv, a.cfg.AutoReceive)
 	a.applyHotkeys()
+	a.applyTaskbar()
 	if ag := a.currentAgent(); ag != nil {
 		a.render(ag)
 	}
@@ -364,10 +404,10 @@ func (a *app) hotkeySend() {
 		client.Notify("hop", err.Error())
 		return
 	}
-	if it == nil && !a.cfg.NoClipPopup { // already sent by automatic sync a moment ago
+	if it == nil { // already sent by automatic sync a moment ago
 		if online, _ := ag.Status(); online {
-			client.NotifyClip("An hop gesendet", "bereits übertragen")
-		} else {
+			a.notice("Gesendet", "An hop gesendet", "bereits übertragen")
+		} else if !a.cfg.NoClipPopup {
 			client.NotifyClip("hop ist offline", "Wird gesendet, sobald der Server erreichbar ist")
 		}
 	}
@@ -387,9 +427,7 @@ func (a *app) hotkeyReceive() {
 			client.Notify("hop", "Kopieren fehlgeschlagen: "+err.Error())
 			return
 		}
-		if !a.cfg.NoClipPopup {
-			client.NotifyClip("Aus hop kopiert", a.popupText(it)+"\nvon "+it.DeviceName)
-		}
+		a.notice("Kopiert", "Aus hop kopiert", a.popupText(it)+"\nvon "+it.DeviceName)
 		return
 	}
 	client.Notify("hop", "Kein Text in hop.")
@@ -408,6 +446,15 @@ func (a *app) render(ag *client.Agent) {
 	online, errText := ag.Status()
 	systray.SetIcon(icon(online))
 	items := ag.Items()
+	st := taskbar.State{Online: online}
+	if len(items) > 0 {
+		it := items[0]
+		st.Text, st.From, st.Time = it.MaskedTitle(80, !a.cfg.ShowSecrets), it.DeviceName, it.Created
+		if it.DeviceID == a.cfg.DeviceID {
+			st.From = "Dieser PC"
+		}
+	}
+	taskbar.Set(st)
 	if online {
 		a.mStatus.SetTitle(fmt.Sprintf("Verbunden · %d Inhalte", len(items)))
 		systray.SetTooltip("hop – verbunden")
@@ -476,8 +523,7 @@ func (a *app) sendClipboard() {
 }
 
 func (a *app) sendFiles() {
-	ag := a.currentAgent()
-	if ag == nil {
+	if a.currentAgent() == nil {
 		a.openSettings()
 		return
 	}
@@ -486,13 +532,25 @@ func (a *app) sendFiles() {
 		client.Notify("hop", err.Error())
 		return
 	}
+	a.sendPaths(files)
+}
+
+func (a *app) sendPaths(files []string) {
+	ag := a.currentAgent()
+	if ag == nil {
+		return
+	}
 	for _, f := range files {
 		it, err := ag.API.SendFile(f, 0, nil)
 		if err != nil {
 			client.Notify("Senden fehlgeschlagen", err.Error())
 			continue
 		}
-		client.Notify("Gesendet", it.FileName)
+		if taskbar.Visible() {
+			taskbar.Flash("Gesendet")
+		} else {
+			client.Notify("Gesendet", it.FileName)
+		}
 	}
 }
 

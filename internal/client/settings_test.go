@@ -46,12 +46,13 @@ func TestSettingsOptions(t *testing.T) {
 	}
 	set("mask", "", "")
 	set("popup", "", "")
+	set("taskbar", "", "")
 	set("hk_send", "aus", "")
 	saved, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.AutoSend || !saved.ShowSecrets || !saved.NoClipPopup || saved.SendHotkey() != "" {
+	if saved.AutoSend || !saved.ShowSecrets || !saved.NoClipPopup || !saved.NoTaskbar || saved.SendHotkey() != "" {
 		t.Fatalf("not saved: %+v", saved)
 	}
 	if _, body := set("hk_recv", cfg.HistoryHotkey(), ""); !strings.Contains(body, "error") {
@@ -60,8 +61,8 @@ func TestSettingsOptions(t *testing.T) {
 	if _, body := set("nonsense", "1", ""); !strings.Contains(body, "error") {
 		t.Fatalf("unknown option was accepted: %s", body)
 	}
-	if changed != 4 {
-		t.Fatalf("OnOption called %d times, want 4", changed)
+	if changed != 5 {
+		t.Fatalf("OnOption called %d times, want 5", changed)
 	}
 
 	res, err := http.Get(page)
