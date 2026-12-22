@@ -99,7 +99,10 @@ func main() {
 		watch(cfg)
 	case "open", "ui":
 		need(cfg)
-		check(client.OpenClientWindow(cfg, len(rest) > 0 && (rest[0] == "--dock" || rest[0] == "-d")))
+		dock := len(rest) > 0 && (rest[0] == "--dock" || rest[0] == "-d")
+		if !tray.Signal(dock) { // no tray app running
+			check(client.OpenClientWindow(cfg, dock))
+		}
 	case "autostart":
 		on := len(rest) == 0 || rest[0] == "on" || rest[0] == "an"
 		check(client.SetAutostart(on))

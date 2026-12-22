@@ -29,6 +29,7 @@ import (
 	"github.com/coder/websocket"
 	qrcode "github.com/skip2/go-qrcode"
 
+	"github.com/syncip/hop/internal/fluent"
 	"github.com/syncip/hop/internal/store"
 	"github.com/syncip/hop/internal/version"
 )
@@ -139,6 +140,11 @@ func (s *Server) Handler() http.Handler {
 
 	sub, _ := fs.Sub(webFS, "web")
 	static := http.FileServer(http.FS(sub))
+	mux.HandleFunc("GET /fluent.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = io.WriteString(w, fluent.CSS)
+	})
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data: https:; media-src 'self' blob:; style-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'")
 		w.Header().Set("Cache-Control", "no-cache")

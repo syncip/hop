@@ -4,12 +4,14 @@
 // normal browser app window instead.
 package flyout
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/syncip/hop/internal/winui"
+)
 
 // Msg is a message from the page.
-type Msg struct {
-	Cmd, ID, URL, Tab string
-}
+type Msg = winui.Msg
 
 func Available() bool       { return false }
 func OnMessage(func(Msg))   {}

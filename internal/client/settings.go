@@ -1,106 +1,138 @@
 package client
 
 import (
-	"errors"
-
 	"crypto/rand"
 	"encoding/hex"
-	"github.com/syncip/hop/internal/hotkey"
+	"encoding/json"
+	"errors"
 	"html/template"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/syncip/hop/internal/fluent"
+	"github.com/syncip/hop/internal/hotkey"
+	"github.com/syncip/hop/internal/version"
 )
 
 // SettingsUI serves a small local settings page (127.0.0.1 only, random secret path).
 type SettingsUI struct {
-	Cfg     *Config
-	OnSaved func()
+	Cfg      *Config
+	OnSaved  func() // server, key or name changed: reconnect
+	OnOption func() // a single option changed
 
 	once sync.Once
 	url  string
 	err  error
 }
 
-var settingsTpl = template.Must(template.New("s").Parse(`<!DOCTYPE html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+// Every option takes effect at once; only the connection has a button, because it
+// is checked against the server first.
+var settingsTpl = template.Must(template.New("s").Funcs(template.FuncMap{"css": func() template.CSS { return template.CSS(fluent.CSS) }}).Parse(`<!DOCTYPE html>
+<html lang="de" class="win"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hop – Einstellungen</title>
-<style>
-:root{color-scheme:light dark;font-family:system-ui,"Segoe UI",sans-serif;--a:#6a4cff}
-body{margin:0;background:Canvas;color:CanvasText;display:grid;place-items:center;min-height:100vh}
-form{width:min(460px,92vw);display:grid;gap:14px;padding:28px;border:1px solid #8884;border-radius:16px}
-h1{margin:0;font-size:22px} label{display:grid;gap:5px;font-size:13px;opacity:.9}
-input[type=text],input[type=password]{font:inherit;padding:9px 11px;border:1px solid #8886;border-radius:8px;background:transparent;color:inherit}
-.row{display:flex;gap:8px;align-items:center;font-size:14px} button{font:inherit;padding:10px;border:0;border-radius:8px;background:var(--a);color:#fff;cursor:pointer}
-.keyrow{display:flex;gap:6px}.keyrow input{flex:1;font-family:ui-monospace,Consolas,monospace}
-button.small{padding:6px 10px;background:transparent;color:inherit;border:1px solid #8886;font-size:13px}
-fieldset{border:1px solid #8884;border-radius:10px;display:grid;gap:10px;padding:10px 12px}legend{font-size:13px;opacity:.8;padding:0 4px}
-.hk{cursor:pointer}.hk:focus{outline:2px solid var(--a)}
-.err{color:#d43c3c}.ok{color:#1f9d55}.hint{font-size:12px;opacity:.7;margin:0}
-</style></head><body>
-<form method="post">
-<h1>hop</h1>
-{{if .Err}}<p class="err">{{.Err}}</p>{{end}}{{if .OK}}<p class="ok">Gespeichert und verbunden als „{{.User}}“. Du kannst dieses Fenster schließen.</p>{{end}}
-<label>Kopplungs-Link (optional, ersetzt Server + Schlüssel)<input type="text" name="link" placeholder="hop://pair?..."></label>
-<label>Server<input type="text" name="server" value="{{.C.Server}}" placeholder="https://clip.example.com"></label>
-<label>Schlüssel (wie ein Passwort behandeln)
-<span class="keyrow"><input type="password" id="key" name="key" value="{{.C.Key}}" placeholder="xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx" autocomplete="off" spellcheck="false">
-<button type="button" class="small" id="show">Anzeigen</button><button type="button" class="small" id="copy">Kopieren</button></span></label>
-<label>Name dieses Geräts<input type="text" name="name" value="{{.C.DeviceName}}" maxlength="60"></label>
-<label>Download-Ordner<input type="text" name="dl" value="{{.Downloads}}"></label>
-<fieldset><legend>An hop senden</legend>
-<div class="row"><input type="radio" name="send" value="auto" id="sa" {{if .C.AutoSend}}checked{{end}}><label for="sa">Automatisch bei jedem Kopieren (Strg+C)</label></div>
-<div class="row"><input type="radio" name="send" value="key" id="sk" {{if not .C.AutoSend}}checked{{end}}><label for="sk">Nur per Tastenkürzel oder Tray-Menü</label></div>
+<style>{{css}}</style></head><body>
+{{define "toggle"}}<span class="c"><span class="on-off"></span><input type="checkbox" role="switch" name="{{.Name}}" aria-label="{{.Label}}" {{if .On}}checked{{end}}></span>{{end}}
+{{define "hotkey"}}<div class="set"><div class="t">{{.Label}}<span class="d">{{.Hint}}</span></div><span class="c"><input type="text" class="hk" name="{{.Name}}" value="{{.Value}}" aria-label="{{.Label}}" readonly><button type="button" class="hkclear">Aus</button></span></div>{{end}}
+<div class="settings-page">
+<header>{{if .Configured}}<button type="button" class="ib" id="back" title="Zurück" aria-label="Zurück" hidden><i class="fi">&#xE72B;</i></button>{{end}}<h1>{{if .Configured}}hop auf diesem PC{{else}}hop einrichten{{end}}</h1></header>
+{{if .Err}}<div class="bar-info err" role="alert"><i class="fi">&#xEA39;</i><span>{{.Err}}</span></div>{{end}}
+{{if .OK}}<div class="bar-info ok" role="status"><i class="fi">&#xE930;</i><span>Verbunden als „{{.User}}“.</span></div>{{end}}
+
+{{if .Configured}}
+<h2>Senden und empfangen</h2>
+<div class="set"><i class="fi">&#xE8C8;</i><div class="t">Kopierten Text automatisch senden<span class="d">Aus: nur per Tastenkürzel oder Tray-Menü. Vertrauliche Inhalte aus Passwort-Managern werden nie automatisch gesendet.</span></div>{{template "toggle" .TSend}}</div>
+<div class="set"><i class="fi">&#xE77F;</i><div class="t">Empfangenen Text in die Zwischenablage übernehmen<span class="d">Danach lässt er sich mit Strg+V einfügen</span></div>{{template "toggle" .TRecv}}</div>
+<div class="set"><i class="fi">&#xE896;</i><div class="t">Download-Ordner<span class="d">Hier landen Dateien aus hop</span></div><span class="c"><input type="text" name="dl" value="{{.Downloads}}" spellcheck="false" aria-label="Download-Ordner"></span></div>
+
+<h2>Tastenkürzel</h2>
 {{if .Hotkeys}}
-<label>Tastenkürzel „Markierung an hop senden“ <span class="hint">(kopiert die Markierung und sendet sie)</span>
-<span class="keyrow"><input type="text" class="hk" name="hk_send" value="{{.HKSend}}" placeholder="aus" readonly><button type="button" class="small hkclear">Aus</button></span></label>
-<label>Tastenkürzel „Neuesten Text aus hop holen“
-<span class="keyrow"><input type="text" class="hk" name="hk_recv" value="{{.HKRecv}}" placeholder="aus" readonly><button type="button" class="small hkclear">Aus</button></span></label>
-<label>Tastenkürzel „hop-Liste öffnen“ <span class="hint">(wie Win+V: Eintrag anklicken fügt ihn ein)</span>
-<span class="keyrow"><input type="text" class="hk" name="hk_hist" value="{{.HKHist}}" placeholder="aus" readonly><button type="button" class="small hkclear">Aus</button></span></label>
-<p class="hint">Ins Feld klicken und die gewünschte Kombination drücken (mit Strg, Alt oder Win). Belegte Kombinationen werden beim Speichern erkannt. Vorschlag: Strg+Alt+C / Strg+Alt+V / Win+Alt+V.</p>
+{{template "hotkey" .HList}}{{template "hotkey" .HSend}}{{template "hotkey" .HRecv}}
+<p class="muted small">Ins Feld klicken und die Kombination drücken (mit Strg, Alt oder Win).</p>
 {{else}}
-<p class="hint">Tastenkürzel: in den Tastatur-Einstellungen des Desktops z. B. <code>hop send</code> (Zwischenablage senden) und <code>hop paste --clip</code> (neuesten Text holen) auf eine Tastenkombination legen.</p>
+<div class="set"><div class="t">In den Tastatur-Einstellungen des Desktops festlegen<span class="d"><code>hop copy</code> sendet die Zwischenablage, <code>hop get --clip</code> holt den neuesten Text.</span></div></div>
 {{end}}
-</fieldset>
-<div class="row"><input type="checkbox" name="recv" id="r" {{if .C.AutoReceive}}checked{{end}}><label for="r">Empfangenen Text automatisch in die Zwischenablage</label></div>
-<div class="row"><input type="checkbox" name="mask" id="mk" {{if not .C.ShowSecrets}}checked{{end}}><label for="mk">Mögliche Passwörter verdeckt anzeigen</label></div>
-<div class="row"><input type="checkbox" name="popup" id="pp" {{if not .C.NoClipPopup}}checked{{end}}><label for="pp">Kurzes Popup, wenn Text gesendet oder empfangen wurde</label></div>
-<p class="hint">Inhalte, die Passwort-Manager als vertraulich markieren, werden nie automatisch gesendet.</p>
-<p class="hint">Konfiguration: {{.Path}}</p>
-<button type="submit">Speichern &amp; verbinden</button>
+
+<h2>Anzeige</h2>
+<div class="set"><i class="fi">&#xED1A;</i><div class="t">Mögliche Passwörter verdecken<span class="d">Texte, die wie Passwörter oder Schlüssel aussehen, erscheinen im Tray-Menü und in Hinweisen als ••••</span></div>{{template "toggle" .TMask}}</div>
+<div class="set"><i class="fi">&#xEA8F;</i><div class="t">Kurzer Hinweis beim Senden und Empfangen<span class="d">Lautlos und ohne Eintrag im Benachrichtigungscenter</span></div>{{template "toggle" .TPopup}}</div>
+
+<h2>Start und Updates</h2>
+<div class="set"><i class="fi">&#xE7E8;</i><div class="t">Beim Anmelden starten</div>{{template "toggle" .TStart}}</div>
+<div class="set"><i class="fi">&#xE895;</i><div class="t">Automatisch nach Updates suchen<span class="d">hop {{.Version}}</span></div>{{template "toggle" .TUpdate}}</div>
+{{end}}
+
+<h2>Verbindung</h2>
+<form method="post">
+{{if not .Configured}}<div class="set"><i class="fi">&#xE71B;</i><div class="t">Kopplungs-Link<span class="d">Aus der Weboberfläche unter „Verbinden“. Server und Schlüssel sind dann nicht nötig.</span></div><span class="c"><input type="text" name="link" placeholder="hop://pair?…" spellcheck="false" aria-label="Kopplungs-Link" autofocus></span></div>{{end}}
+<div class="set"><i class="fi">&#xE774;</i><div class="t">Server</div><span class="c"><input type="text" name="server" value="{{.C.Server}}" placeholder="https://clip.example.com" spellcheck="false" aria-label="Server"></span></div>
+<div class="set"><i class="fi">&#xE8D7;</i><div class="t">Schlüssel<span class="d">Wie ein Passwort behandeln</span></div><span class="c"><input type="password" id="key" name="key" value="{{.C.Key}}" autocomplete="off" spellcheck="false" aria-label="Schlüssel"><button type="button" class="ib" id="show" title="Anzeigen" aria-label="Schlüssel anzeigen"><i class="fi">&#xE7B3;</i></button><button type="button" class="ib" id="copy" title="Kopieren" aria-label="Schlüssel kopieren"><i class="fi">&#xE8C8;</i></button></span></div>
+<div class="set"><i class="fi">&#xE7F8;</i><div class="t">Name dieses Geräts</div><span class="c"><input type="text" name="name" value="{{.C.DeviceName}}" maxlength="60" aria-label="Name dieses Geräts"></span></div>
+{{if .Configured}}<div class="set"><i class="fi">&#xE710;</i><div class="t">Weiteres Gerät verbinden<span class="d">Der Kopplungs-Link enthält Server und Schlüssel</span></div><span class="c"><button type="button" id="link" data-link="{{.Link}}">Kopplungs-Link kopieren</button></span></div>{{end}}
+<p><button type="submit" class="primary">{{if .Configured}}Speichern und neu verbinden{{else}}Verbinden{{end}}</button></p>
 </form>
+<p class="muted small">Konfiguration: {{.Path}}</p>
+</div>
+<div id="toast" class="toast" style="position:fixed;left:50%;transform:translateX(-50%)" hidden></div>
 <script>
-const k = document.getElementById('key'), show = document.getElementById('show'), copy = document.getElementById('copy');
-let t;
-show.onclick = () => {
-  const vis = k.type === 'password';
-  k.type = vis ? 'text' : 'password';
-  show.textContent = vis ? 'Verbergen' : 'Anzeigen';
-  clearTimeout(t);
-  if (vis) t = setTimeout(() => { k.type = 'password'; show.textContent = 'Anzeigen'; }, 20000);
+const $ = (id) => document.getElementById(id), k = $("key");
+let hideKey, hideToast;
+function toast(m) {
+  $("toast").textContent = m; $("toast").hidden = false;
+  clearTimeout(hideToast); hideToast = setTimeout(() => ($("toast").hidden = true), 3500);
+}
+async function set(name, value) {
+  try {
+    const r = await (await fetch(location.pathname + "set", { method: "POST", body: new URLSearchParams({ name, value }) })).json();
+    if (r.error) toast(r.error);
+    return r;
+  } catch (e) { toast("hop läuft nicht mehr – bitte neu starten"); return { error: "x" }; }
+}
+for (const c of document.querySelectorAll("input[type=checkbox]")) {
+  const label = c.previousElementSibling, show = () => (label.textContent = c.checked ? "Ein" : "Aus");
+  show();
+  c.onchange = async () => { show(); const r = await set(c.name, c.checked ? "1" : ""); if (r.error) { c.checked = !c.checked; show(); } };
+}
+const dl = document.querySelector("[name=dl]");
+if (dl) dl.onchange = async () => { const r = await set("dl", dl.value); if (r.value) dl.value = r.value; if (!r.error) toast("Gespeichert"); };
+if ($("back") && window.chrome?.webview) {
+  $("back").hidden = false;
+  $("back").onclick = () => chrome.webview.postMessage(JSON.stringify({ cmd: "menu", tab: "settings" }));
+}
+$("show").onclick = () => {
+  const vis = k.type === "password";
+  k.type = vis ? "text" : "password";
+  $("show").title = vis ? "Verbergen" : "Anzeigen";
+  clearTimeout(hideKey);
+  if (vis) hideKey = setTimeout(() => { k.type = "password"; $("show").title = "Anzeigen"; }, 20000);
 };
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+}
+$("copy").onclick = async () => { await copy(k.value); toast("Schlüssel kopiert"); };
+if ($("link")) $("link").onclick = async () => { await copy($("link").dataset.link); toast("Kopplungs-Link kopiert"); };
 const names = { Control: "", Alt: "", Shift: "", Meta: "", OS: "", " ": "Leertaste", Insert: "Einfg", Home: "Pos1", End: "Ende", PageUp: "BildAuf", PageDown: "BildAb", Pause: "Pause" };
+async function setKey(f, v) {
+  const old = f.dataset.v ?? f.defaultValue;
+  f.value = v;
+  const r = await set(f.name, v);
+  f.value = f.dataset.v = r.error ? old : r.value;
+}
 for (const f of document.querySelectorAll(".hk")) {
   f.addEventListener("keydown", (e) => {
     if (e.key === "Tab") return;
     e.preventDefault();
     if (e.key === "Escape") { f.blur(); return; }
-    if (e.key === "Backspace" || e.key === "Delete") { f.value = "aus"; return; }
-    let k = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : /^F\d+$/.test(e.key) ? e.key : names[e.key];
-    if (k === undefined || k === "") return; // modifier alone or unsupported key
-    if (!(e.ctrlKey || e.altKey || e.metaKey)) { f.value = "mit Strg, Alt oder Win kombinieren"; return; }
-    f.value = [e.ctrlKey && "Strg", e.altKey && "Alt", e.shiftKey && "Umschalt", e.metaKey && "Win", k].filter(Boolean).join("+");
+    if (e.key === "Backspace" || e.key === "Delete") { setKey(f, "aus"); return; }
+    const key = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : /^F\d+$/.test(e.key) ? e.key : names[e.key];
+    if (key === undefined || key === "") return; // modifier alone or unsupported key
+    if (!(e.ctrlKey || e.altKey || e.metaKey)) { toast("Bitte mit Strg, Alt oder Win kombinieren"); return; }
+    setKey(f, [e.ctrlKey && "Strg", e.altKey && "Alt", e.shiftKey && "Umschalt", e.metaKey && "Win", key].filter(Boolean).join("+"));
   });
 }
-for (const b of document.querySelectorAll(".hkclear")) b.onclick = () => { b.previousElementSibling.value = "aus"; };
-copy.onclick = async () => {
-  try { await navigator.clipboard.writeText(k.value); }
-  catch (e) { const ty = k.type; k.type = 'text'; k.select(); document.execCommand('copy'); k.type = ty; }
-  copy.textContent = 'Kopiert ✓';
-  setTimeout(() => copy.textContent = 'Kopieren', 1500);
-};
+for (const b of document.querySelectorAll(".hkclear")) b.onclick = () => setKey(b.previousElementSibling, "aus");
 </script>
 </body></html>`))
 
@@ -116,90 +148,157 @@ func (s *SettingsUI) URL() (string, error) {
 		secret := "/" + hex.EncodeToString(b[:]) + "/"
 		mux := http.NewServeMux()
 		mux.HandleFunc(secret, s.handle)
+		mux.HandleFunc("POST "+secret+"set", s.handleSet)
 		go func() { _ = http.Serve(ln, mux) }()
 		s.url = "http://" + ln.Addr().String() + secret
 	})
 	return s.url, s.err
 }
 
+type toggle struct {
+	Name, Label string
+	On          bool
+}
+
+type hotkeyField struct{ Name, Label, Hint, Value string }
+
+func (s *SettingsUI) data() map[string]any {
+	c := s.Cfg
+	return map[string]any{"C": c, "Configured": c.Configured(), "Path": c.Path(), "Downloads": c.Downloads(), "Version": version.Version,
+		"Link": PairLink(c.Server, c.Key), "Hotkeys": hotkey.Supported(),
+		"TSend":   toggle{"send", "Kopierten Text automatisch senden", c.AutoSend},
+		"TRecv":   toggle{"recv", "Empfangenen Text in die Zwischenablage übernehmen", c.AutoReceive},
+		"TMask":   toggle{"mask", "Mögliche Passwörter verdecken", !c.ShowSecrets},
+		"TPopup":  toggle{"popup", "Kurzer Hinweis beim Senden und Empfangen", !c.NoClipPopup},
+		"TStart":  toggle{"autostart", "Beim Anmelden starten", AutostartEnabled()},
+		"TUpdate": toggle{"updates", "Automatisch nach Updates suchen", !c.NoUpdateCheck},
+		"HList":   hotkeyField{"hk_hist", "hop-Liste öffnen", "Wie Win+V: Ein Klick auf einen Eintrag fügt ihn ein", orOff(c.HistoryHotkey())},
+		"HSend":   hotkeyField{"hk_send", "Markierung senden", "Kopiert die Markierung und sendet sie an hop", orOff(c.SendHotkey())},
+		"HRecv":   hotkeyField{"hk_recv", "Neuesten Text holen", "Legt den neuesten Text aus hop in die Zwischenablage", orOff(c.ReceiveHotkey())},
+	}
+}
+
+// foreign reports whether a request was sent by another website.
+func (s *SettingsUI) foreign(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	return o != "" && !strings.HasPrefix(s.url, o+"/")
+}
+
+// handle shows the page and saves the connection.
 func (s *SettingsUI) handle(w http.ResponseWriter, r *http.Request) {
-	data := map[string]any{"C": s.Cfg, "Path": s.Cfg.Path(), "Downloads": s.Cfg.Downloads(),
-		"Hotkeys": hotkey.Supported(), "HKSend": orOff(s.Cfg.SendHotkey()), "HKRecv": orOff(s.Cfg.ReceiveHotkey()), "HKHist": orOff(s.Cfg.HistoryHotkey())}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	if r.Method == http.MethodPost {
-		if r.Header.Get("Origin") != "" && !strings.HasPrefix(s.url, r.Header.Get("Origin")) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		_ = r.ParseForm()
-		c := *s.Cfg
-		server, key := r.FormValue("server"), strings.ToLower(strings.TrimSpace(r.FormValue("key")))
-		var err error
-		if link := strings.TrimSpace(r.FormValue("link")); link != "" {
-			server, key, err = ParsePairLink(link)
-		}
-		if err == nil {
-			server, err = NormalizeServer(server)
-		}
-		c.Server, c.Key = server, key
-		if n := strings.TrimSpace(r.FormValue("name")); n != "" {
-			c.DeviceName = n
-		}
-		c.AutoSend = r.FormValue("send") == "auto"
-		c.ShowSecrets = r.FormValue("mask") == ""
-		if hotkey.Supported() {
-			var hkErr error
-			c.HotkeySend, hkErr = s.checkHotkey(r.FormValue("hk_send"), s.Cfg.SendHotkey(), DefaultHotkeySend)
-			if hkErr == nil {
-				c.HotkeyReceive, hkErr = s.checkHotkey(r.FormValue("hk_recv"), s.Cfg.ReceiveHotkey(), DefaultHotkeyReceive)
-			}
-			if hkErr == nil {
-				c.HotkeyHistory, hkErr = s.checkHotkey(r.FormValue("hk_hist"), s.Cfg.HistoryHotkey(), DefaultHotkeyHistory)
-			}
-			if hkErr == nil {
-				seen := map[string]bool{}
-				for _, k := range []string{c.SendHotkey(), c.ReceiveHotkey(), c.HistoryHotkey()} {
-					if k != "" && seen[strings.ToLower(k)] {
-						hkErr = errors.New("zwei Tastenkürzel sind gleich")
-					}
-					seen[strings.ToLower(k)] = true
-				}
-			}
-			if hkErr != nil && err == nil {
-				err = hkErr
-				data["HKSend"], data["HKRecv"], data["HKHist"] = r.FormValue("hk_send"), r.FormValue("hk_recv"), r.FormValue("hk_hist")
-			}
-		}
-		c.AutoReceive = r.FormValue("recv") != ""
-		c.NoClipPopup = r.FormValue("popup") == ""
-		if dl := strings.TrimSpace(r.FormValue("dl")); dl != "" && dl != defaultDownloads() {
-			c.DownloadDir = dl
-		} else {
-			c.DownloadDir = ""
-		}
-		var me *Me
-		if err == nil {
-			me, err = NewAPI(&c).Me()
-		}
-		if err != nil {
-			data["C"] = &c
-			data["Err"] = "Nicht gespeichert: " + err.Error()
-			_ = settingsTpl.Execute(w, data)
-			return
-		}
+	if r.Method != http.MethodPost {
+		_ = settingsTpl.Execute(w, s.data())
+		return
+	}
+	if s.foreign(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	c := *s.Cfg
+	var err error
+	c.Server, c.Key = r.FormValue("server"), strings.ToLower(strings.TrimSpace(r.FormValue("key")))
+	if link := strings.TrimSpace(r.FormValue("link")); link != "" {
+		c.Server, c.Key, err = ParsePairLink(link)
+	}
+	if err == nil {
+		c.Server, err = NormalizeServer(c.Server)
+	}
+	if n := strings.TrimSpace(r.FormValue("name")); n != "" {
+		c.DeviceName = n
+	}
+	var me *Me
+	if err == nil {
+		me, err = NewAPI(&c).Me()
+	}
+	if err == nil {
+		old := *s.Cfg
 		*s.Cfg = c
-		if err := s.Cfg.Save(); err != nil {
-			data["Err"] = "Speichern fehlgeschlagen: " + err.Error()
-			_ = settingsTpl.Execute(w, data)
-			return
+		if err = s.Cfg.Save(); err != nil {
+			*s.Cfg = old
 		}
+	}
+	data := s.data()
+	if err != nil {
+		data["C"] = &c // keep what was typed
+		data["Err"] = "Nicht gespeichert: " + err.Error()
+	} else {
 		data["OK"], data["User"] = true, me.User.Name
 		if s.OnSaved != nil {
 			go s.OnSaved()
 		}
 	}
 	_ = settingsTpl.Execute(w, data)
+}
+
+// handleSet changes one option and answers {"value": …} or {"error": …}.
+func (s *SettingsUI) handleSet(w http.ResponseWriter, r *http.Request) {
+	if s.foreign(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	value, err := s.set(r.FormValue("name"), strings.TrimSpace(r.FormValue("value")))
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	if s.OnOption != nil {
+		s.OnOption()
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{"value": value})
+}
+
+func (s *SettingsUI) set(name, v string) (string, error) {
+	c, on := *s.Cfg, v != ""
+	value := v
+	switch name {
+	case "send":
+		c.AutoSend = on
+	case "recv":
+		c.AutoReceive = on
+	case "mask":
+		c.ShowSecrets = !on
+	case "popup":
+		c.NoClipPopup = !on
+	case "updates":
+		c.NoUpdateCheck = !on
+	case "autostart":
+		return v, SetAutostart(on)
+	case "dl":
+		c.DownloadDir = v
+		if v == defaultDownloads() {
+			c.DownloadDir = ""
+		}
+		value = c.Downloads()
+	case "hk_send", "hk_recv", "hk_hist":
+		field, cur, def := &c.HotkeySend, c.SendHotkey(), DefaultHotkeySend
+		if name == "hk_recv" {
+			field, cur, def = &c.HotkeyReceive, c.ReceiveHotkey(), DefaultHotkeyReceive
+		} else if name == "hk_hist" {
+			field, cur, def = &c.HotkeyHistory, c.HistoryHotkey(), DefaultHotkeyHistory
+		}
+		if k, err := hotkey.Parse(v); err == nil && k.Text != cur {
+			for _, other := range []string{c.SendHotkey(), c.ReceiveHotkey(), c.HistoryHotkey()} {
+				if strings.EqualFold(other, k.Text) {
+					return "", errors.New("Diese Kombination nutzt hop schon für etwas anderes")
+				}
+			}
+		}
+		var err error
+		if *field, err = s.checkHotkey(v, cur, def); err != nil {
+			return "", err
+		}
+		value = orOff(map[string]string{"hk_send": c.SendHotkey(), "hk_recv": c.ReceiveHotkey(), "hk_hist": c.HistoryHotkey()}[name])
+	default:
+		return "", errors.New("unbekannte Einstellung")
+	}
+	if err := c.Save(); err != nil {
+		return "", err
+	}
+	*s.Cfg = c
+	return value, nil
 }
 
 func orOff(v string) string {

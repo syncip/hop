@@ -8,6 +8,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="fluent.css">
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -42,6 +43,7 @@
   </header>
 
   <main>
+    <h1 class="page-title" id="items-title">Inhalte</h1>
     <div id="drop" class="composer">
       <textarea id="text" rows="3" placeholder="Text eingeben oder einfügen – Dateien hierher ziehen oder mit Strg+V einfügen"></textarea>
       <div class="composer-bar">
@@ -86,10 +88,12 @@
     </section>
 
     <section id="tab-devices" class="tab" hidden>
+      <h1 class="page-title">Geräte</h1>
       <ul id="devices" class="devices"></ul>
     </section>
 
     <section id="tab-pair" class="tab" hidden>
+      <h1 class="page-title">Gerät verbinden</h1>
       <div class="pair">
         <div>
           <h3>Handy verbinden</h3>
@@ -115,6 +119,14 @@
     </section>
 
     <section id="tab-settings" class="tab" hidden>
+      <h1 class="page-title">Einstellungen</h1>
+      <div id="set-app" class="card settings set-app" hidden>
+        <div>
+          <h3>hop auf diesem PC</h3>
+          <span class="muted small">Tastenkürzel, automatisches Senden, Hinweise, Autostart und Verbindung</span>
+        </div>
+        <button id="set-app-open">Öffnen</button>
+      </div>
       <div class="card settings">
         <h3>Automatisch löschen</h3>
         <p class="muted small">Gilt für neue Inhalte von allen deinen Geräten. Beim Senden und pro Inhalt lässt sich das auch einzeln ändern.</p>
@@ -146,6 +158,7 @@
     </section>
 
     <section id="tab-users" class="tab" hidden>
+      <h1 class="page-title">Nutzer</h1>
       <form id="user-form" class="user-form">
         <input id="user-name" placeholder="Name des neuen Nutzers" maxlength="60" required>
         <label class="small"><input type="checkbox" id="user-admin"> Admin</label>

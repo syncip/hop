@@ -149,6 +149,24 @@ function toast(msg) {
   toastTimer = setTimeout(() => (t.hidden = true), 2600);
 }
 
+// ask shows a question in the page and resolves to true/false – or, with an input
+// value, to the entered text or null.
+function ask({ title, text, ok = "OK", danger = false, value }) {
+  return new Promise((resolve) => {
+    const input = value !== undefined && el("input", { value, maxlength: 200, "aria-label": title });
+    const form = el("form", { method: "dialog" },
+      el("div", { class: "ask-body" }, el("h2", {}, title), text && el("p", {}, text), input),
+      el("div", { class: "ask-bar" },
+        el("button", { class: "primary" + (danger ? " destructive" : ""), value: "ok" }, ok),
+        el("button", { value: "", type: "button", autofocus: danger, onclick: () => d.close("") }, "Abbrechen")));
+    const d = el("dialog", { class: "ask" }, form);
+    d.addEventListener("close", () => { d.remove(); const yes = d.returnValue === "ok"; resolve(input ? (yes ? input.value.trim() : null) : yes); });
+    document.body.append(d);
+    d.showModal();
+    if (input) { input.focus(); input.select(); }
+  });
+}
+
 async function copyText(text, msg) {
   try {
     await navigator.clipboard.writeText(text);
@@ -191,7 +209,7 @@ $("login-form").addEventListener("submit", async (e) => {
 });
 
 $("logout").addEventListener("click", async () => {
-  if (!confirm("Abmelden? Dieses Gerät wird aus der Liste entfernt.")) return;
+  if (!await ask({ title: "Abmelden?", text: "Dieses Gerät wird aus der Liste entfernt.", ok: "Abmelden" })) return;
   try { await api("DELETE", "/api/v1/devices/" + encodeURIComponent(state.deviceId)); } catch (_) {}
   localStorage.removeItem(LS.key);
   state.key = "";
@@ -292,6 +310,7 @@ $("set-mask").addEventListener("change", () => {
 });
 
 $("set-rename").addEventListener("click", () => renameSelf());
+$("set-app-open").addEventListener("click", () => nativeSend({ cmd: "settings" }));
 
 async function loadItems() {
   const r = await api("GET", "/api/v1/items");
@@ -343,7 +362,17 @@ const ICONS = {
   external: '<path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
 };
 
+// The same icons in the icon font of Windows, used in the windows of the desktop client.
+const win = window.hopWin || null; // {kind: "main" | "flyout"}, set by the client
+const GLYPHS = {
+  copy: "\uE8C8", download: "\uE896", share: "\uE72D", link: "\uE71B", unlink: "\uE894", edit: "\uE70F", trash: "\uE74D",
+  check: "\uE73E", x: "\uE711", eye: "\uE7B3", play: "\uE768", expand: "\uE740", menu: "\uE8A7", plus: "\uE710", dock: "\uE73F",
+  more: "\uE712", search: "\uE721", file: "\uE8A5", external: "\uE8A7",
+  items: "\uE77F", devices: "\uE772", pair: "\uED14", users: "\uE716", settings: "\uE713",
+};
+
 function icon(name) {
+  if (win) return el("i", { class: "fi", "aria-hidden": "true" }, GLYPHS[name]);
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24");
   s.setAttribute("class", "ic");
@@ -586,8 +615,8 @@ function renderItem(it) {
 
 // ---------- card list (small window / Windows flyout, like the clipboard history Win+V) ----------
 
-// In the Windows flyout the page talks to the hop tray app (WebView2).
-const native = window.chrome?.webview && (sessionStorage.getItem("hop.flyout") === "1" || /[#&]flyout=1/.test(location.hash)) ? window.chrome.webview : null;
+// In the Windows flyout and main window the page talks to the hop tray app (WebView2).
+const native = window.chrome?.webview && (win || sessionStorage.getItem("hop.flyout") === "1" || /[#&]flyout=1/.test(location.hash)) ? window.chrome.webview : null;
 function nativeSend(msg) { native?.postMessage(JSON.stringify(msg)); }
 
 // Choosing an entry: in the flyout it is pasted into the program you came from (like
@@ -657,7 +686,11 @@ function renderCard(it) {
     if (getSelection().toString()) return;
     pick(it);
   });
-  li.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === li) pick(it); });
+  li.addEventListener("keydown", (e) => {
+    if (e.target !== li) return;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(it); }
+    if (e.key === "Delete") { (li.nextElementSibling || li.previousElementSibling || $("search")).focus(); deleteItem(it.id); }
+  });
   state.newIds.delete(it.id);
   return li;
 }
@@ -693,6 +726,15 @@ function openCardMenu(it, anchor) {
 document.addEventListener("click", (e) => { if (!e.target.closest("#card-menu")) closeCardMenu(); });
 window.addEventListener("blur", closeCardMenu);
 
+// Arrow keys move through the cards, from and back to the search field.
+document.addEventListener("keydown", (e) => {
+  if (!state.dock || state.editing || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
+  const cur = document.activeElement, card = cur?.closest?.(".items > li");
+  if (!card && cur !== $("search") && cur !== document.body) return;
+  const next = e.key === "ArrowDown" ? (card ? card.nextElementSibling : $("items").firstElementChild) : card && (card.previousElementSibling || $("search"));
+  if (next) { e.preventDefault(); next.focus(); next.scrollIntoView({ block: "nearest" }); }
+});
+
 // The flyout calls these when it opens or closes.
 window.hopShown = () => {
   closeCardMenu();
@@ -708,11 +750,15 @@ if (native) {
   document.addEventListener("click", (e) => {
     const a = e.target.closest("a[href]");
     if (!a) return;
-    if (a.hasAttribute("download")) return; // handled by pick / menu
+    if (a.hasAttribute("download")) {
+      const id = a.getAttribute("href").match(/^\/dl\/([^/]+)\//)?.[1];
+      if (win && id) { e.preventDefault(); nativeSend({ cmd: "download", id }); toast("Wird heruntergeladen …"); }
+      return;
+    }
     if (a.target === "_blank" || /^https?:/.test(a.getAttribute("href"))) { e.preventDefault(); nativeSend({ cmd: "open", url: a.href }); }
   }, true);
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || win?.kind === "main" || document.querySelector("dialog[open]")) return;
     if ($("card-menu")) { closeCardMenu(); return; }
     if (!state.editing && !$("lightbox")) nativeSend({ cmd: "close" });
   }, true);
@@ -743,7 +789,7 @@ async function saveEdit(it) {
 }
 
 async function renameFile(it) {
-  const name = prompt("Neuer Dateiname:", it.file_name);
+  const name = await ask({ title: "Datei umbenennen", value: it.file_name, ok: "Umbenennen" });
   if (!name || name === it.file_name) return;
   try { updateItem(await api("PATCH", "/api/v1/items/" + it.id, { file_name: name })); toast("Umbenannt"); }
   catch (e) { toast(e.message); }
@@ -775,7 +821,7 @@ function shareURL(it) {
 }
 
 async function share(it) {
-  if (!confirm(`Öffentlichen Link für „${it.kind === "text" ? "diesen Text" : it.file_name}“ erstellen?\n\nJeder mit dem Link kann den Inhalt sehen, bis er gelöscht wird oder abläuft (${fmtLeft(it.expires)}).`)) return;
+  if (!await ask({ title: "Öffentlichen Link erstellen?", text: `Jeder mit dem Link kann ${it.kind === "text" ? "diesen Text" : `„${it.file_name}“`} sehen, bis der Inhalt gelöscht wird oder abläuft (${fmtLeft(it.expires)}).`, ok: "Link erstellen" })) return;
   try {
     const u = await api("POST", `/api/v1/items/${it.id}/share`);
     updateItem(u);
@@ -814,7 +860,7 @@ function openLightbox(it) {
 
 function closeLightbox() { $("lightbox")?.remove(); }
 
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeLightbox(); if (state.editing) cancelEdit(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) { closeLightbox(); if (state.editing) cancelEdit(); } });
 
 async function copyImage(it) {
   try {
@@ -855,7 +901,7 @@ function addItem(it) {
 }
 
 $("clear").addEventListener("click", async () => {
-  if (!confirm("Alle Inhalte in hop löschen – auf allen Geräten?")) return;
+  if (!await ask({ title: "Alles löschen?", text: "Alle Inhalte werden auf allen deinen Geräten aus hop gelöscht.", ok: "Alles löschen", danger: true })) return;
   try {
     await api("DELETE", "/api/v1/items");
     state.items = [];
@@ -891,7 +937,7 @@ function renderDevices() {
 }
 
 async function renameSelf() {
-  const n = prompt("Neuer Name für dieses Gerät:", state.deviceName);
+  const n = await ask({ title: "Gerät umbenennen", value: state.deviceName, ok: "Umbenennen" });
   if (!n || !n.trim()) return;
   state.deviceName = n.trim();
   localStorage.setItem(LS.name, state.deviceName);
@@ -903,7 +949,7 @@ async function renameSelf() {
 }
 
 async function removeDevice(d) {
-  if (!confirm(`„${d.name}“ aus der Liste entfernen? (Es erscheint wieder, sobald es sich erneut verbindet.)`)) return;
+  if (!await ask({ title: "Gerät entfernen?", text: `„${d.name}“ verschwindet aus der Liste. Es erscheint wieder, sobald es sich erneut verbindet.`, ok: "Entfernen" })) return;
   try { await api("DELETE", "/api/v1/devices/" + encodeURIComponent(d.id)); } catch (e) { toast(e.message); }
   loadDevices();
 }
@@ -974,6 +1020,11 @@ document.addEventListener("drop", (e) => {
 // ---------- dock mode: only the items and the online count (small desktop window) ----------
 
 function applyDock() {
+  if (win?.kind === "main") {
+    state.dock = false;
+    for (const b of document.querySelectorAll(".tabs button")) if (!b.querySelector(".fi")) b.prepend(icon(b.dataset.tab));
+    $("set-app").hidden = false;
+  }
   document.body.classList.toggle("dock", state.dock);
   $("dock-toggle").replaceChildren(icon("menu"));
   $("dock-add").prepend(icon("plus"));
@@ -1024,6 +1075,7 @@ document.querySelectorAll(".tabs button").forEach((b) =>
   b.addEventListener("click", () => {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
     document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== "tab-" + b.dataset.tab));
+    $("items-title").hidden = b.dataset.tab !== "items";
     if (b.dataset.tab === "users") loadUsers();
   }));
 
@@ -1136,7 +1188,7 @@ async function toggleAdmin(u) {
 
 async function resetUser(u) {
   const self = u.id === state.me.user.id;
-  if (!confirm(`Neuen Schlüssel für „${u.name}“ erzeugen? Alle Geräte ${self ? "(auch dieses) " : ""}müssen neu verbunden werden.`)) return;
+  if (!await ask({ title: "Neuen Schlüssel erzeugen?", text: `Alle Geräte von „${u.name}“ ${self ? "(auch dieses) " : ""}müssen danach neu verbunden werden.`, ok: "Erzeugen" })) return;
   try {
     const r = await api("POST", `/api/v1/admin/users/${u.id}/reset`);
     if (self) {
@@ -1150,11 +1202,21 @@ async function resetUser(u) {
 }
 
 async function deleteUser(u) {
-  if (!confirm(`Nutzer „${u.name}“ mit allen Inhalten löschen?`)) return;
+  if (!await ask({ title: "Nutzer löschen?", text: `„${u.name}“ wird mit allen Inhalten gelöscht.`, ok: "Löschen", danger: true })) return;
   try { await api("DELETE", "/api/v1/admin/users/" + u.id); loadUsers(); } catch (e) { toast(e.message); }
 }
 
 // ---------- boot ----------
+
+// The desktop client opens a tab of a page that is already loaded by changing the hash.
+window.addEventListener("hashchange", () => {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (!h.has("key") && !h.has("tab")) return;
+  const changed = (h.has("key") && h.get("key").toLowerCase() !== state.key) || (h.has("name") && h.get("name").slice(0, 60) !== state.deviceName);
+  if (changed || !state.me) { location.reload(); return; }
+  history.replaceState(null, "", location.pathname);
+  if (h.get("tab")) document.querySelector(`.tabs button[data-tab="${CSS.escape(h.get("tab"))}"]`)?.click();
+});
 
 (async function boot() {
   // Support links like https://server/#key=<uuid>. The desktop client also passes

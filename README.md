@@ -27,7 +27,7 @@ Selbst gehostet auf deinem eigenen Server, ohne Nutzerkonten – ein Schlüssel 
 | Plattform | Was du bekommst |
 |---|---|
 | **Server** (Ubuntu/Debian) | Ein einziges Programm + Weboberfläche, systemd-Dienst oder Docker, optional automatisches HTTPS (Caddy) |
-| **Windows** | Tray-App mit Auto-Sync, Verlauf wie Win+V plus großem Menü-Fenster, eigenem Popup, Tastenkürzeln, „Senden an → hop“, Kommandozeile – als Installer **oder portabel** |
+| **Windows** | Tray-App mit Auto-Sync, Verlauf wie Win+V, Hauptfenster im Windows-11-Design (hell/dunkel, Akzentfarbe des Systems), eigenem Popup, Tastenkürzeln, „Senden an → hop“, Kommandozeile – als Installer **oder portabel** |
 | **Linux** (Debian/Ubuntu) | Tray-App (X11/Wayland), Kommandozeile, Hintergrund-Dienst für Headless-Systeme |
 | **Android** | App mit Teilen-Ziel, Schnelleinstellungs-Kachel, QR-Kopplung, Player, optionaler Hintergrund-Sync |
 | **Browser** | Vollständige Weboberfläche (Drag & Drop, Strg+V für Dateien/Bilder, Nutzerverwaltung) |
@@ -116,9 +116,9 @@ Jeder Inhalt hat eine Symbolleiste: **Kopieren** (bzw. Herunterladen), **Teilen*
 ### Windows / Linux (Tray)
 Das hop-Symbol im Infobereich zeigt den Verbindungsstatus. Kopierter Text wird automatisch geteilt, empfangener Text landet automatisch in der Zwischenablage. Ist der Server gerade nicht erreichbar, sendet hop kopierte Texte nach, sobald die Verbindung wieder steht (solange hop läuft), und übernimmt den neuesten verpassten Text.
 
-- **Linksklick** auf das Symbol (oder **Win+Alt+V**) öffnet die **hop-Liste** – unter Windows als schlankes Panel unten rechts, aufgebaut wie der Windows-Zwischenablageverlauf (Win+V): Karten mit Text, Bildern, Videos und Link-Vorschau, oben die Suche und die Zahl der Geräte online. **Klick auf eine Karte fügt sie in das Programm ein, aus dem du gekommen bist** (per Tastenkürzel geöffnet) bzw. kopiert sie. **⋯** an jeder Karte: nur kopieren, teilen, bearbeiten, löschen. Ein Klick daneben oder Esc schließt die Liste. Dateien hineinziehen, mit Strg+V einfügen oder über **+** wählen. **☰** öffnet das große Menü-Fenster mit Senden, Suche, Geräten, Verbinden und Einstellungen. (Unter Linux erscheint die Liste als kleines App-Fenster.)
-- **Rechtsklick** öffnet das Menü: Mini-Fenster oder großes Menü öffnen, Zwischenablage/Dateien senden, die letzten 10 Inhalte kopieren bzw. herunterladen, Auto-Sync, Popup und Autostart umschalten.
-- **Popup:** Wird etwas in die Zwischenablage übernommen, erscheint unter Windows ein kleines, lautloses hop-Popup unten rechts (eigenes Fenster, keine PowerShell, stiehlt keinen Fokus). Ein Klick öffnet das Mini-Fenster. Abschaltbar im Tray-Menü oder in den Einstellungen. Linux nutzt die Desktop-Benachrichtigungen.
+- **Linksklick** auf das Symbol (oder **Win+Alt+V**) öffnet die **hop-Liste** – unter Windows als schlankes Panel unten rechts, aufgebaut wie der Windows-Zwischenablageverlauf (Win+V): Karten mit Text, Bildern, Videos und Link-Vorschau, oben die Suche und die Zahl der Geräte online. **Klick auf eine Karte fügt sie in das Programm ein, aus dem du gekommen bist** (per Tastenkürzel geöffnet) bzw. kopiert sie. **⋯** an jeder Karte: nur kopieren, teilen, bearbeiten, löschen. Ein Klick daneben oder Esc schließt die Liste. Dateien hineinziehen, mit Strg+V einfügen oder über **+** wählen. Mit den Pfeiltasten wechselst du die Karte, Enter fügt ein, Entf löscht. Der Knopf oben rechts öffnet das Hauptfenster mit Senden, Suche, Geräten, Verbinden und Einstellungen. (Unter Linux erscheint die Liste als kleines App-Fenster.)
+- **Rechtsklick** öffnet das Menü: Liste oder Hauptfenster öffnen, Zwischenablage/Dateien senden, die letzten 10 Inhalte kopieren bzw. herunterladen, automatisches Senden/Empfangen umschalten. Alles Weitere steht in den *Einstellungen*; Änderungen dort gelten sofort.
+- **Popup:** Wird etwas in die Zwischenablage übernommen, erscheint unter Windows ein kleines, lautloses hop-Popup unten rechts (eigenes Fenster, keine PowerShell, stiehlt keinen Fokus). Ein Klick öffnet die hop-Liste. Abschaltbar in den Einstellungen. Linux nutzt die Desktop-Benachrichtigungen.
 
 ### Kommandozeile
 
@@ -133,7 +133,7 @@ hop list                            Inhalte anzeigen
 hop get 3 --clip                    Text Nr. 3 in die Zwischenablage legen
 hop rm 2  |  hop rm --all           löschen
 hop devices                         verbundene Geräte
-hop open [--dock]                   großes Menü (bzw. Mini-Fenster) öffnen
+hop open [--dock]                   Hauptfenster (bzw. hop-Liste) öffnen
 hop watch                           Zwischenablage ohne Tray synchronisieren
 hop setup  |  hop pair LINK         einrichten
 hop update                          auf neue Version aktualisieren
@@ -154,7 +154,7 @@ Unter Windows funktioniert `hop` im Terminal direkt als Kommandozeile (über `ho
 
 ## Fenster, Einstellungen & Teilen
 
-- Das Fenster nutzt Edge/Chrome im App-Modus mit eigenem Profil und zählt als dasselbe Gerät wie der Tray-Client.
+- Unter Windows sind Liste, Hauptfenster und Einstellungen eigene Fenster im Windows-11-Design (über WebView2). Fehlt WebView2, und unter Linux, öffnet hop Edge/Chrome im App-Modus. Das Fenster zählt als dasselbe Gerät wie der Tray-Client. Für das neue Aussehen müssen **Server und Windows-App** aktuell sein.
 - **Bilder** werden direkt als Vorschau angezeigt; ein Klick (bzw. Tippen in der Android-App) öffnet sie groß – ohne Download. **Videos und Musik** spielen direkt im Fenster bzw. in der App.
 - **Link-Vorschau:** Der Server holt für Links Titel und Vorschaubild (YouTube, Twitch, Vimeo und alle Seiten mit OpenGraph-Angaben). Dabei ruft nur der Server die Seite auf, und nur öffentliche Adressen – nie Adressen im eigenen Netz.
 - **Mögliche Passwörter verdecken:** Texte, die wie Passwörter, Schlüssel oder Tokens aussehen (z. B. `Tr0ub4dor&3`, `ghp_…`, UUIDs), erscheinen als `••••` mit *anzeigen*-Knopf – im Browser, in der Android-App, im Tray-Menü und in Popups. Abschaltbar in den jeweiligen Einstellungen.
@@ -162,19 +162,19 @@ Unter Windows funktioniert `hop` im Terminal direkt als Kommandozeile (über `ho
   - **Strg+Alt+C** – kopiert die aktuelle Markierung und sendet sie.
   - **Strg+Alt+V** – holt den neuesten Text in die Zwischenablage (danach normal mit Strg+V einfügen).
   - **Win+Alt+V** – öffnet die hop-Liste; ein Klick auf einen Eintrag fügt ihn direkt ein.
-  Zum Ändern ins Feld klicken und die Kombination drücken; ist sie schon von einem anderen Programm belegt, sagt hop das beim Speichern. Unter Linux die Befehle `hop copy` bzw. `hop get --clip` in den Tastatur-Einstellungen des Desktops auf ein Kürzel legen.
+  Zum Ändern ins Feld klicken und die Kombination drücken; ist sie schon von einem anderen Programm belegt, sagt hop das sofort. Unter Linux die Befehle `hop copy` bzw. `hop get --clip` in den Tastatur-Einstellungen des Desktops auf ein Kürzel legen.
 - **Einstellungen → Automatisch löschen:** Standard-Lebensdauer für neue Inhalte (Minuten, Stunden, Tage oder *nie*). Gilt für alle deine Geräte. Beim Senden lässt sich die Dauer einzeln wählen, bei vorhandenen Inhalten per Klick auf *„noch … Std.“*.
 - **Teilen:** erzeugt einen öffentlichen Link `https://dein-server/s/…` mit einer schlichten Seite für Personen ohne hop (Bilder, Videos und Musik mit Vorschau bzw. Player). *Link deaktivieren* macht ihn sofort ungültig.
 
 ## Schlüssel anzeigen
 
-Im Tray-Menü steht der eigene Schlüssel maskiert (`25dc••••-…-••••d623`). Darunter: *Schlüssel anzeigen* (blendet ihn für 20 Sekunden ein), *Schlüssel kopieren* und *Kopplungs-Link kopieren* (zum Einrichten weiterer Geräte). In den *Einstellungen* gibt es dieselben Knöpfe neben dem Schlüsselfeld. Kopierte Schlüssel werden nie automatisch in die geteilte Zwischenablage gesendet.
+In den *Einstellungen* der Tray-App steht unter *Verbindung* der eigene Schlüssel, verdeckt. Daneben: anzeigen (für 20 Sekunden) und kopieren, darunter *Kopplungs-Link kopieren* (zum Einrichten weiterer Geräte). Kopierte Schlüssel werden nie automatisch in die geteilte Zwischenablage gesendet.
 
 ## Updates
 
 Alle Clients prüfen automatisch (beim Start und alle 12 Stunden) auf neue Versionen in den GitHub Releases und bieten das Update an:
 
-- **Windows / Linux:** Benachrichtigung und Menüpunkt *„Update installieren“* im Tray. Der Download wird per SHA-256 geprüft, danach startet hop neu. Die installierte Windows-Version aktualisiert sich über den Installer, die portable Version und Linux tauschen die Programmdatei aus. Auf der Kommandozeile: `hop update`, nur prüfen mit `--check`. Abschalten im Tray unter *hop vX → Automatisch nach Updates suchen*.
+- **Windows / Linux:** Benachrichtigung und Menüpunkt *„Update installieren“* im Tray. Der Download wird per SHA-256 geprüft, danach startet hop neu. Die installierte Windows-Version aktualisiert sich über den Installer, die portable Version und Linux tauschen die Programmdatei aus. Auf der Kommandozeile: `hop update`, nur prüfen mit `--check`. Abschalten in den Einstellungen unter *Start und Updates*.
 - **Android:** Dialog *„Update auf vX“* beim Öffnen der App (bzw. Benachrichtigung bei aktivem Hintergrund-Sync); die App lädt die APK und startet die Installation. Beim ersten Mal fragt Android nach der Erlaubnis „Installation aus dieser Quelle zulassen“.
 - **Server:** Install-Skript erneut ausführen bzw. `docker compose pull && docker compose up -d`.
 

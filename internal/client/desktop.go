@@ -163,6 +163,10 @@ func Snippet(text string, n int) string {
 	return text
 }
 
+// toastID is the sender of Windows notifications. Until RegisterToasts has run it is
+// PowerShell, which always exists.
+var toastID = `{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe`
+
 func notifyWindows(title, msg string) { notifyWindowsOpts(title, msg, false) }
 
 func notifyWindowsOpts(title, msg string, clip bool) {
@@ -177,8 +181,8 @@ $x = New-Object Windows.Data.Xml.Dom.XmlDocument
 $t = [Security.SecurityElement]::Escape(%s); $m = [Security.SecurityElement]::Escape(%s)
 $x.LoadXml("<toast duration='short'><visual><binding template='ToastGeneric'><text>$t</text><text>$m</text></binding></visual>%s</toast>")
 $n = [Windows.UI.Notifications.ToastNotification]::new($x)
-%s[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($n)`,
-		psQuote(title), psQuote(msg), audio, extra)
+%s[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(%s).Show($n)`,
+		psQuote(title), psQuote(msg), audio, extra, psQuote(toastID))
 	_ = hide(exec.Command("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps)).Start()
 }
 

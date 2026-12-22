@@ -32,6 +32,9 @@ func MigrateLegacy() {
 	}
 }
 
+// RegisterToasts is only needed on Windows.
+func RegisterToasts([]byte) {}
+
 func AutostartEnabled() bool {
 	_, err := os.Stat(autostartFile())
 	return err == nil

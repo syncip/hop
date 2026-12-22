@@ -1,0 +1,293 @@
+/* Windows 11 look (WinUI 3 tokens) for hop's windows on Windows and the settings page.
+   Everything is scoped to html.win; --win-accent* come from the desktop client. */
+html.win {
+  color-scheme: light dark;
+  --accent: var(--win-accent, #0067c0);
+  --accent-text: var(--win-accent-text, #003e92);
+  --accent-fg: #fff;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --fg: rgb(0 0 0 / .894);
+  --muted: rgb(0 0 0 / .606);
+  --faint: rgb(0 0 0 / .446);
+  --solid: #f3f3f3;
+  --layer: rgb(255 255 255 / .5);
+  --card: rgb(255 255 255 / .7);
+  --card-hover: rgb(249 249 249 / .5);
+  --line: rgb(0 0 0 / .058);
+  --divider: rgb(0 0 0 / .08);
+  --control: rgb(255 255 255 / .7);
+  --control-hover: rgb(249 249 249 / .5);
+  --control-press: rgb(249 249 249 / .3);
+  --control-edge: rgb(0 0 0 / .162);
+  --field-edge: rgb(0 0 0 / .446);
+  --field-focus: #fff;
+  --subtle: rgb(0 0 0 / .037);
+  --subtle-press: rgb(0 0 0 / .024);
+  --menu: #f9f9f9;
+  --menu-line: rgb(0 0 0 / .06);
+  --shadow: 0 8px 16px rgb(0 0 0 / .14);
+  --ok: #0f7b0f;
+  --danger: #c42b1c;
+  --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23666' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+  --bg: var(--subtle);
+  --radius: 4px;
+  font: 14px/20px "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  background: var(--solid);
+}
+@media (prefers-color-scheme: dark) {
+  html.win {
+    --accent: var(--win-accent, #4cc2ff);
+    --accent-text: var(--win-accent-text, #99ebff);
+    --accent-fg: #000;
+    --fg: #fff;
+    --muted: rgb(255 255 255 / .786);
+    --faint: rgb(255 255 255 / .545);
+    --solid: #202020;
+    --layer: rgb(58 58 58 / .3);
+    --card: rgb(255 255 255 / .051);
+    --card-hover: rgb(255 255 255 / .084);
+    --line: rgb(0 0 0 / .1);
+    --divider: rgb(255 255 255 / .084);
+    --control: rgb(255 255 255 / .061);
+    --control-hover: rgb(255 255 255 / .084);
+    --control-press: rgb(255 255 255 / .033);
+    --control-edge: rgb(255 255 255 / .093);
+    --field-edge: rgb(255 255 255 / .545);
+    --field-focus: rgb(30 30 30 / .7);
+    --subtle: rgb(255 255 255 / .061);
+    --subtle-press: rgb(255 255 255 / .042);
+    --menu: #2c2c2c;
+    --menu-line: rgb(0 0 0 / .2);
+    --shadow: 0 8px 16px rgb(0 0 0 / .26);
+    --ok: #6ccb5f;
+    --danger: #ff99a4;
+    --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23ccc' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+  }
+}
+html.win.backdrop { background: transparent; } /* Mica / acrylic of the window shows through */
+/* acrylic alone is too see-through for text, so the list gets a tint on top */
+html.win.flyout.backdrop { background: rgb(243 243 243 / .7); }
+@media (prefers-color-scheme: dark) { html.win.flyout.backdrop { background: rgb(32 32 32 / .75); } }
+html.win body { margin: 0; background: none; color: var(--fg); cursor: default; user-select: none; -webkit-font-smoothing: auto; }
+html.win * { box-sizing: border-box; }
+.win [hidden] { display: none !important; }
+.win :is(input, textarea, .item-text, .card-text, code, pre) { user-select: text; }
+.win a { color: var(--accent-text); }
+.win a:not(.button, .ib, .lp):hover { text-decoration: none; }
+.win ::selection { background: var(--accent); color: var(--accent-fg); }
+.win :focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+.win :is(input:not([type=checkbox], [type=radio]), textarea):focus-visible { outline: none; }
+.win .muted { color: var(--muted); }
+.win .small { font-size: 12px; line-height: 16px; }
+.win h1 { font: 600 28px/36px "Segoe UI Variable Display", "Segoe UI", sans-serif; margin: 0; }
+.win h3 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 0 0 4px; }
+.win code, .win pre { font: 13px/18px "Cascadia Mono", Consolas, monospace; }
+
+/* icons from the system's icon font */
+.fi { font: normal 16px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; flex: none; }
+
+/* scroll bars */
+.win ::-webkit-scrollbar { width: 14px; height: 14px; }
+.win ::-webkit-scrollbar-track, .win ::-webkit-scrollbar-corner { background: transparent; }
+.win ::-webkit-scrollbar-thumb { background: var(--faint); background-clip: content-box; border: 6px solid transparent; border-radius: 7px; min-height: 40px; }
+.win ::-webkit-scrollbar-thumb:hover { border-width: 4px; }
+
+/* buttons */
+.win :is(button, .button) {
+  font: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; padding: 5px 11px; white-space: nowrap;
+  color: var(--fg); background: var(--control); border: 1px solid var(--line); border-bottom-color: var(--control-edge); border-radius: 4px;
+  cursor: default; text-decoration: none; transition: background .083s;
+}
+.win :is(button, .button):hover { background: var(--control-hover); border-color: var(--line); border-bottom-color: var(--control-edge); }
+.win :is(button, .button):active { background: var(--control-press); border-bottom-color: var(--line); color: var(--muted); }
+.win :is(button, .button).small { min-height: 28px; padding: 3px 10px; font-size: 13px; }
+.win :is(button, .button).primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.win :is(button, .button).primary:hover { background: color-mix(in srgb, var(--accent) 90%, transparent); }
+.win :is(button, .button).primary:active { background: color-mix(in srgb, var(--accent) 80%, transparent); }
+.win button.primary.destructive { background: var(--danger); }
+.win button.primary.destructive:hover { background: color-mix(in srgb, var(--danger) 90%, transparent); }
+.win button.danger { color: var(--danger); }
+.win button:disabled { opacity: .4; }
+.win .ib { width: 32px; height: 32px; min-height: 0; padding: 0; }
+.win :is(.ib, .menu-entry, .linkish) { background: transparent; border-color: transparent; }
+.win :is(.ib, .menu-entry):hover { background: var(--subtle); border-color: transparent; color: var(--fg); }
+.win :is(.ib, .menu-entry):active { background: var(--subtle-press); }
+.win .ib { color: var(--muted); }
+.win .ib.on { color: var(--accent-text); }
+.win .ib.danger:hover { color: var(--danger); background: var(--subtle); }
+.win .linkish { min-height: 0; padding: 0; color: inherit; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+.win .linkish:hover { background: none; border-color: transparent; color: var(--accent-text); }
+
+/* text fields and lists */
+.win :where(input:not([type=checkbox], [type=radio]), textarea, select) {
+  font: inherit; width: 100%; min-height: 32px; padding: 5px 11px; color: var(--fg); background: var(--control);
+  border: 1px solid var(--line); border-bottom-color: var(--field-edge); border-radius: 4px; outline: none;
+}
+.win :where(input:not([type=checkbox], [type=radio]), textarea):hover { background: var(--control-hover); }
+.win :where(input:not([type=checkbox], [type=radio]), textarea):focus { background: var(--field-focus); border-color: var(--line); border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.win ::placeholder { color: var(--muted); }
+.win select { width: auto; appearance: none; padding-right: 32px; border-bottom-color: var(--control-edge); background: var(--chev) right 10px center / 12px no-repeat, var(--control); }
+.win select:hover { background-color: var(--control-hover); }
+.win option { background: var(--menu); color: var(--fg); }
+
+/* toggle switch, radio button */
+.win input[type=checkbox] { appearance: none; flex: none; width: 40px; height: 20px; margin: 0; border: 1px solid var(--field-edge); border-radius: 10px; background: var(--subtle-press); position: relative; transition: background .083s; }
+.win input[type=checkbox]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 6px; background: var(--muted); transition: left .167s cubic-bezier(0, 0, 0, 1), width .083s, height .083s, top .083s; }
+.win input[type=checkbox]:hover::before { width: 14px; height: 14px; top: 2px; left: 2px; }
+.win input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
+.win input[type=checkbox]:checked::before { left: 23px; background: var(--accent-fg); }
+.win input[type=checkbox]:checked:hover::before { left: 22px; }
+
+/* cards */
+.win :is(.item, .device, .card, .composer, .pair, .notice, .set) { background: var(--card); border: 1px solid var(--line); border-radius: 4px; background-clip: padding-box; }
+
+/* dialog (ContentDialog) */
+.win dialog.ask { width: min(448px, calc(100vw - 32px)); padding: 0; color: var(--fg); background: var(--menu); border: 1px solid var(--menu-line); border-radius: 8px; box-shadow: 0 32px 64px rgb(0 0 0 / .19), 0 2px 21px rgb(0 0 0 / .15); animation: ask .167s cubic-bezier(0, 0, 0, 1); }
+.win dialog.ask::backdrop { background: rgb(0 0 0 / .3); }
+.win .ask-body { padding: 24px; }
+.win .ask-body h2 { font: 600 20px/28px "Segoe UI Variable Display", "Segoe UI", sans-serif; margin: 0 0 12px; }
+.win .ask-body p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.win .ask-body input { margin-top: 12px; }
+.win .ask-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 24px; background: var(--subtle); border-top: 1px solid var(--divider); }
+@keyframes ask { from { opacity: 0; transform: scale(1.05); } }
+
+/* flyout menu */
+.win .card-menu { min-width: 220px; padding: 3px; background: var(--menu); border: 1px solid var(--menu-line); border-radius: 8px; box-shadow: var(--shadow); animation: drop .167s cubic-bezier(0, 0, 0, 1); }
+.win .menu-entry { justify-content: flex-start; gap: 12px; min-height: 32px; padding: 0 11px; margin: 1px; font-size: 14px; border: none; }
+.win .menu-entry .fi { color: inherit; }
+.win .menu-entry.danger { color: var(--danger); }
+@keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+
+.win .toast { bottom: 24px; padding: 11px 16px; color: var(--fg); background: var(--menu); border: 1px solid var(--menu-line); border-radius: 8px; box-shadow: var(--shadow); font-size: 14px; animation: rise .167s cubic-bezier(0, 0, 0, 1); }
+@keyframes rise { from { opacity: 0; translate: 0 8px; } }
+
+/* page without connection */
+.win .offline { display: grid; place-items: center; height: 100vh; text-align: center; }
+.win .offline > div { max-width: 320px; padding: 24px; }
+.win .offline .fi { font-size: 40px; color: var(--muted); }
+.win .offline h1 { font-size: 20px; line-height: 28px; margin: 16px 0 4px; }
+.win .offline p { margin: 0 0 20px; color: var(--muted); }
+
+/* ---------- web UI in hop's windows ---------- */
+.win .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); margin: 0; }
+.win .live.on::before { background: var(--ok); }
+.win :is(.live, .live.on) { background: transparent; border-color: transparent; color: var(--muted); font-size: 12px; min-height: 28px; padding: 0 8px; gap: 6px; border-radius: 4px; }
+.win .live:hover { background: var(--subtle); border-color: transparent; }
+.win .item-icon { width: 32px; height: 32px; border-radius: 4px; font-size: 10px; font-weight: 600; background: var(--subtle); color: var(--muted); }
+.win .item-icon .fi { font-size: 16px; }
+.win .item-text, .win .item-file { font-size: 14px; line-height: 20px; }
+.win .item-file { font-weight: 400; }
+.win .item-text { cursor: default; background: none; font: inherit; }
+.win .item-text a.tlink, .win .card-text a.tlink { color: var(--accent-text); cursor: pointer; }
+.win .item { padding: 12px 12px 8px 16px; gap: 16px; }
+.win .item-foot { align-items: center; margin-top: 2px; }
+.win .item-foot .meta { padding: 0; }
+.win .meta { font-size: 12px; line-height: 16px; gap: 4px 12px; margin-top: 2px; align-items: center; }
+.win .item .actions { opacity: 0; transition: opacity .083s; }
+.win .item:is(:hover, :focus-within, .editing) .actions { opacity: 1; }
+.win .items, .win .devices { gap: 4px; }
+.win .tag { background: var(--accent-soft); color: var(--accent-text); border-radius: 4px; padding: 1px 6px; }
+.win .badge { background: transparent; color: var(--faint); padding: 0; }
+.win .item-preview, .win .item-media { border-radius: 4px; }
+.win .lp { background: var(--subtle); border-color: transparent; border-radius: 4px; max-width: 480px; cursor: pointer; }
+.win .lp:hover { background: var(--subtle-press); border-color: transparent; }
+.win .item.new { animation: rise .25s cubic-bezier(0, 0, 0, 1); }
+.win .edit-area { min-height: 80px; }
+.win .bar { height: 3px; }
+.win .secret { cursor: pointer; }
+.win body.drag::after { border-radius: 8px; border-width: 1px; background: var(--menu); color: var(--accent-text); }
+
+/* main window: navigation on the left, content on its own layer */
+.win.main .topbar { position: fixed; z-index: 6; left: 4px; top: auto; bottom: 8px; width: 240px; padding: 0 4px; background: none; border: none; }
+.win.main .brand { display: none; }
+.win.main .top-right { width: 100%; justify-content: space-between; gap: 4px; }
+.win.main #whoami { display: block; order: -1; padding-left: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.win.main body main { display: block; position: fixed; inset: 0 0 0 248px; max-width: none; margin: 0; padding: 24px 36px 36px; overflow-y: auto; scrollbar-gutter: stable; background: var(--layer); border: 1px solid var(--line); border-width: 1px 0 0 1px; border-radius: 8px 0 0 0; }
+.win.main main > :not(.tabs) { max-width: 1000px; margin-left: auto; margin-right: auto; }
+.win.main .tabs { position: fixed; left: 4px; top: 4px; width: 240px; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; border: none; overflow: visible; }
+.win.main .tabs button { position: relative; justify-content: flex-start; gap: 16px; height: 36px; padding: 0 12px; background: transparent; border: none; border-radius: 4px; color: var(--fg); font-weight: 400; text-align: left; }
+.win.main .tabs button:is(:hover, .active) { background: var(--subtle); color: var(--fg); font-weight: 400; }
+.win.main .tabs button:active { background: var(--subtle-press); }
+.win.main .tabs button.active::before { content: ""; position: absolute; left: 0; top: 10px; width: 3px; height: 16px; border-radius: 2px; background: var(--accent); }
+.win.main .tabs .badge { margin-left: auto; font-size: 12px; }
+.win .page-title { margin: 0 0 16px; }
+.win.main .composer { padding: 0; margin-bottom: 16px; overflow: hidden; }
+.win.main body:has(#tab-items[hidden]) .composer { display: none; }
+.win.main .composer textarea { display: block; border: none; border-radius: 0; background: none; box-shadow: none; min-height: 72px; padding: 10px 14px; resize: none; }
+.win.main .composer:focus-within { background: var(--field-focus); border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.win.main .composer.drag { border-color: var(--accent); background: var(--accent-soft); }
+.win.main .composer-bar { margin: 0; padding: 6px 8px 8px; }
+.win.main #uploads .upload { padding: 0 14px 10px; margin: 0; }
+.win.main .filter { gap: 8px; margin-bottom: 8px; }
+.win.main .tab-head { min-height: 32px; margin-bottom: 4px; }
+.win.main .device { padding: 12px 16px; gap: 16px; align-items: center; min-height: 68px; }
+.win.main .device .dot { margin: 0; width: 8px; height: 8px; background: var(--faint); }
+.win.main .device .dot.on { background: var(--ok); box-shadow: none; }
+.win.main .device strong { font-weight: 400; }
+.win.main .device .actions { gap: 8px; }
+.win.main .card.settings { padding: 16px; margin-bottom: 4px; cursor: default; }
+.win.main .card.settings:hover { background: var(--card); }
+.win.main .card.settings p { margin: 0 0 12px; }
+.win.main .card.settings p:last-child { margin: 8px 0 0; }
+.win.main label.check { flex-direction: row-reverse; justify-content: space-between; cursor: default; }
+.win.main .pair { padding: 24px; grid-template-columns: 248px 1fr; }
+.win.main .qr { width: 232px; height: 232px; border-radius: 4px; }
+.win.main .small-qr { width: 140px; height: 140px; }
+.win.main .copyline code, .win.main .pair pre { background: var(--subtle); border: none; border-radius: 4px; padding: 7px 10px; }
+.win.main .user-form { gap: 12px; }
+@media (max-width: 760px) { /* compact navigation: only icons */
+  .win.main .tabs { width: 40px; }
+  .win.main .tabs button { width: 40px; font-size: 0; gap: 0; padding: 0 12px; }
+  .win.main .tabs .badge, .win.main .topbar { display: none; }
+  .win.main body main { left: 48px; padding: 20px 16px 24px; }
+  .win.main .pair { grid-template-columns: 1fr; }
+}
+
+/* flyout: the clipboard list, like Win+V */
+.win.flyout body.dock { background: none; font: inherit; --cardbg: var(--card); --cardhover: var(--card-hover); --cardline: var(--line); --sub: var(--muted); }
+.win.flyout body.dock .topbar { background: none; border: none; padding: 10px 8px 6px 16px; }
+.win.flyout .brand { font-size: 14px; font-weight: 600; }
+.win.flyout .brand .logo { width: 16px; height: 16px; }
+.win.flyout body.dock :is(.live, .live.on) { background: none; }
+.win.flyout body.dock .live:hover { background: var(--subtle); }
+.win.flyout body.dock .ib { width: 32px; height: 32px; border-radius: 4px; }
+.win.flyout body.dock .ib:hover { background: var(--subtle); }
+.win.flyout body.dock main { padding: 0 2px 12px 12px; scrollbar-gutter: stable; }
+.win.flyout body.dock main::-webkit-scrollbar { width: 10px; }
+.win.flyout body.dock main::-webkit-scrollbar-thumb { background: var(--faint); background-clip: content-box; border: 4px solid transparent; border-radius: 5px; }
+.win.flyout body.dock .filter { position: static; background: none; padding: 0 0 12px; }
+.win.flyout body.dock #search { font-size: 14px; border: 1px solid var(--line); border-bottom-color: var(--field-edge); background-color: var(--control); padding: 5px 11px 5px 34px; }
+.win.flyout body.dock #search:focus { border: 1px solid var(--line); border-bottom-color: var(--accent); background-color: var(--field-focus); }
+.win.flyout .page-title { display: none; }
+.win.flyout .items { gap: 4px; }
+.win.flyout .card { margin: 0; border-radius: 4px; padding: 11px 44px 10px 12px; cursor: default; }
+.win.flyout .card.editing { padding-right: 12px; }
+.win.flyout .card:hover { background: var(--card-hover); }
+.win.flyout .card:active:not(:has(button:active, a:active)) { background: var(--control-press); }
+.win.flyout .card:focus-visible { box-shadow: none; outline: 2px solid var(--fg); outline-offset: -1px; }
+.win.flyout .card-text { line-height: 20px; }
+.win.flyout .card-meta { font-size: 12px; line-height: 16px; margin-top: 4px; }
+.win.flyout .card-name { font-weight: 400; }
+.win.flyout .card-ext { width: 32px; height: 32px; border-radius: 4px; background: var(--subtle); color: var(--muted); font-size: 10px; font-weight: 600; }
+.win.flyout .card .lp { background: var(--subtle); border-color: transparent; }
+
+/* settings page of the desktop client */
+.win .settings-page { max-width: 1000px; margin: 0 auto; padding: 24px 36px 36px; }
+.win .settings-page header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+.win .settings-page h2 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 24px 0 8px; }
+.win .set { display: flex; align-items: center; gap: 16px; min-height: 68px; padding: 12px 16px; margin-bottom: 4px; }
+.win .set > .fi { font-size: 20px; }
+.win .set > .t { flex: 1; min-width: 0; }
+.win .set .d { display: block; font-size: 12px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.win .set > .c { flex: 0 1 380px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.win .set .hk { flex: 1; text-align: center; cursor: default; }
+.win .bar-info { display: flex; gap: 12px; align-items: center; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--card); }
+.win .bar-info.ok .fi { color: var(--ok); }
+.win .bar-info.err .fi { color: var(--danger); }
+.win .on-off { min-width: 28px; text-align: right; }
+@media (max-width: 640px) {
+  .win .settings-page { padding: 20px 16px 24px; }
+  .win .set { flex-wrap: wrap; }
+  .win .set > .c:has(input:not([type=checkbox])) { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .win *, .win *::before { animation: none !important; transition: none !important; } }

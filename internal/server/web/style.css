@@ -333,3 +333,16 @@ body.dock main::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--f
 body.dock main::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 40%, transparent); }
 body.dock main::-webkit-scrollbar-track { background: transparent; }
 body.dock .card-audio { max-width: 100%; }
+
+/* questions (ask in app.js) */
+html:not(.win) .page-title { display: none; }
+html:not(.win) dialog.ask { width: min(440px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--fg); }
+dialog.ask::backdrop { background: rgb(0 0 0 / .4); }
+html:not(.win) .ask-body { padding: 20px 20px 4px; }
+html:not(.win) .ask-body h2 { margin: 0 0 8px; font-size: 18px; }
+html:not(.win) .ask-body p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+html:not(.win) .ask-body input { margin-top: 8px; }
+html:not(.win) .ask-bar { display: flex; flex-direction: row-reverse; gap: 8px; padding: 16px 20px 20px; }
+button.primary.destructive { background: var(--danger); border-color: var(--danger); color: #fff; }
+@media (prefers-color-scheme: dark) { .win button.primary.destructive { color: #000; } }
+.set-app { display: flex; align-items: center; justify-content: space-between; gap: 16px; }

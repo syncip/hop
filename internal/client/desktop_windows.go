@@ -45,6 +45,26 @@ func hide(c *exec.Cmd) *exec.Cmd {
 	return c
 }
 
+// RegisterToasts makes Windows show notifications with the name and icon of hop.
+func RegisterToasts(icon []byte) {
+	const id = "syncip.hop"
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\AppUserModelId\`+id, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	if k.SetStringValue("DisplayName", "hop") != nil {
+		return
+	}
+	if dir, err := os.UserCacheDir(); err == nil {
+		p := filepath.Join(dir, "hop", "hop.png")
+		if os.MkdirAll(filepath.Dir(p), 0o755) == nil && os.WriteFile(p, icon, 0o644) == nil {
+			_ = k.SetStringValue("IconUri", p)
+		}
+	}
+	toastID = id
+}
+
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 
 func AutostartEnabled() bool {

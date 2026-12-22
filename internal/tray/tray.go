@@ -23,6 +23,7 @@ import (
 	"github.com/syncip/hop/internal/popup"
 	"github.com/syncip/hop/internal/update"
 	"github.com/syncip/hop/internal/version"
+	"github.com/syncip/hop/internal/winui"
 )
 
 var (
@@ -70,22 +71,12 @@ type app struct {
 	slotItems [slots]client.Item
 	mAutoSend *systray.MenuItem
 	mAutoRecv *systray.MenuItem
-	mPopup    *systray.MenuItem
 	mRecvClip *systray.MenuItem
 	hotkeys   hotkey.Manager
-	mMask     *systray.MenuItem
-	mAutostrt *systray.MenuItem
 	mSettings *systray.MenuItem
 	mQuit     *systray.MenuItem
 
-	mKey       *systray.MenuItem
-	mKeyShow   *systray.MenuItem
-	mKeyCopy   *systray.MenuItem
-	mLinkCopy  *systray.MenuItem
-	keyVisible bool
-
 	mUpdate      *systray.MenuItem
-	mUpdateAuto  *systray.MenuItem
 	mUpdateCheck *systray.MenuItem
 	pending      *update.Release
 	notified     string
@@ -104,16 +95,28 @@ func Run(cfg *client.Config, afterUpdate bool) {
 	}
 	if err != nil {
 		// Another instance runs: ask it to show the web UI and leave.
-		if c, err := net.DialTimeout("tcp", lockAddr, time.Second); err == nil {
-			_, _ = c.Write([]byte("open\n"))
-			_ = c.Close()
-		}
+		Signal(true)
 		return
 	}
 	a := &app{cfg: cfg, checkNow: make(chan bool, 1)}
-	a.settings = &client.SettingsUI{Cfg: cfg, OnSaved: a.restart}
+	a.settings = &client.SettingsUI{Cfg: cfg, OnSaved: a.restart, OnOption: a.optionChanged}
 	go a.acceptSignals(ln)
 	systray.Run(a.onReady, a.onExit)
+}
+
+// Signal asks a running tray app to open the list or the main window.
+func Signal(list bool) bool {
+	c, err := net.DialTimeout("tcp", lockAddr, time.Second)
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	cmd := "menu\n"
+	if list {
+		cmd = "open\n"
+	}
+	_, err = c.Write([]byte(cmd))
+	return err == nil
 }
 
 func (a *app) acceptSignals(ln net.Listener) {
@@ -125,13 +128,19 @@ func (a *app) acceptSignals(ln net.Listener) {
 		buf := make([]byte, 16)
 		n, _ := c.Read(buf)
 		_ = c.Close()
-		if strings.TrimSpace(string(buf[:n])) == "open" {
+		switch strings.TrimSpace(string(buf[:n])) {
+		case "open":
 			a.openUI(true)
+		case "menu":
+			a.openUI(false)
 		}
 	}
 }
 
 func (a *app) onReady() {
+	winui.Setup(iconICO)
+	winui.OnMessage(a.onMain)
+	client.RegisterToasts(iconPNG)
 	systray.SetIcon(icon(false))
 	systray.SetTitle("")
 	systray.SetTooltip("hop")
@@ -141,37 +150,27 @@ func (a *app) onReady() {
 	a.mUpdate = systray.AddMenuItem("Update installieren", "Neue Version herunterladen, installieren und neu starten")
 	a.mUpdate.Hide()
 	systray.AddSeparator()
-	a.mOpen = systray.AddMenuItem("hop öffnen", "Mini-Fenster mit allen Inhalten (auch: Linksklick aufs Symbol)")
-	a.mOpenFull = systray.AddMenuItem("Menü öffnen", "Großes Fenster: Senden, Suche, Geräte, Verbinden, Einstellungen")
-	// left click on the tray icon opens the compact window, right click the menu
+	a.mOpen = systray.AddMenuItem("hop-Liste öffnen", "Alle Inhalte (auch: Linksklick aufs Symbol)")
+	a.mOpenFull = systray.AddMenuItem("Hauptfenster öffnen", "Senden, Suche, Geräte, Verbinden, Einstellungen")
+	// left click on the tray icon opens the list, right click the menu
 	systray.SetOnTapped(func() { a.openUI(true) })
 	popup.OnClick(func() { a.openUI(true) }) // clicking the clipboard popup opens hop
 	flyout.OnMessage(a.onFlyout)
-	a.mSendClip = systray.AddMenuItem("Zwischenablage jetzt senden", "")
-	a.mRecvClip = systray.AddMenuItem("Neuesten Text in die Zwischenablage", "Den zuletzt an hop gesendeten Text hier einfügbar machen")
-	a.mSendFile = systray.AddMenuItem("Datei senden …", "")
 	a.mRecent = systray.AddMenuItem("Letzte Inhalte", "Klick: Text kopieren bzw. Datei herunterladen")
 	for i := range a.mSlots {
 		a.mSlots[i] = a.mRecent.AddSubMenuItem("", "")
 		a.mSlots[i].Hide()
 	}
 	systray.AddSeparator()
-	a.mAutoSend = systray.AddMenuItemCheckbox("Kopierten Text automatisch senden", "", a.cfg.AutoSend)
-	a.mAutoRecv = systray.AddMenuItemCheckbox("Empfangenen Text automatisch einfügen", "", a.cfg.AutoReceive)
-	a.mMask = systray.AddMenuItemCheckbox("Mögliche Passwörter verdecken", "Texte, die wie Passwörter/Schlüssel aussehen, nur als •••• anzeigen", !a.cfg.ShowSecrets)
-	a.mPopup = systray.AddMenuItemCheckbox("Popup bei Zwischenablage-Sync", "Kurzer Hinweis, wenn Text gesendet oder empfangen wurde", !a.cfg.NoClipPopup)
-	startLabel := "Beim Anmelden starten"
-	a.mAutostrt = systray.AddMenuItemCheckbox(startLabel, "", client.AutostartEnabled())
-	a.mKey = systray.AddMenuItem("", "Dein Schlüssel (UUID) – wie ein Passwort behandeln")
-	a.mKeyShow = a.mKey.AddSubMenuItem("Schlüssel anzeigen", "")
-	a.mKeyCopy = a.mKey.AddSubMenuItem("Schlüssel kopieren", "")
-	a.mLinkCopy = a.mKey.AddSubMenuItem("Kopplungs-Link kopieren", "Zum Einrichten weiterer Geräte (hop pair LINK)")
-	a.renderKey()
-	a.mSettings = systray.AddMenuItem("Einstellungen …", "")
+	a.mSendClip = systray.AddMenuItem("Zwischenablage senden", "")
+	a.mSendFile = systray.AddMenuItem("Datei senden …", "")
+	a.mRecvClip = systray.AddMenuItem("Neuesten Text holen", "Den zuletzt an hop gesendeten Text hier einfügbar machen")
 	systray.AddSeparator()
-	about := systray.AddMenuItem("hop "+version.Version+portableNote(), "")
-	a.mUpdateCheck = about.AddSubMenuItem("Jetzt nach Updates suchen", "")
-	a.mUpdateAuto = about.AddSubMenuItemCheckbox("Automatisch nach Updates suchen", "", !a.cfg.NoUpdateCheck)
+	a.mAutoSend = systray.AddMenuItemCheckbox("Automatisch senden", "Jeden kopierten Text an hop senden", a.cfg.AutoSend)
+	a.mAutoRecv = systray.AddMenuItemCheckbox("Automatisch empfangen", "Neue Texte in die Zwischenablage übernehmen", a.cfg.AutoReceive)
+	systray.AddSeparator()
+	a.mSettings = systray.AddMenuItem("Einstellungen", "")
+	a.mUpdateCheck = systray.AddMenuItem("Nach Updates suchen", "hop "+version.Version+portableNote())
 	a.mQuit = systray.AddMenuItem("Beenden", "")
 
 	for i := range a.mSlots {
@@ -226,43 +225,12 @@ func (a *app) loop() {
 			a.cfg.AutoSend = !a.cfg.AutoSend
 			setChecked(a.mAutoSend, a.cfg.AutoSend)
 			_ = a.cfg.Save()
-		case <-a.mMask.ClickedCh:
-			a.cfg.ShowSecrets = !a.cfg.ShowSecrets
-			setChecked(a.mMask, !a.cfg.ShowSecrets)
-			_ = a.cfg.Save()
-			if ag := a.currentAgent(); ag != nil {
-				a.render(ag)
-			}
-		case <-a.mPopup.ClickedCh:
-			a.cfg.NoClipPopup = !a.cfg.NoClipPopup
-			setChecked(a.mPopup, !a.cfg.NoClipPopup)
-			_ = a.cfg.Save()
 		case <-a.mAutoRecv.ClickedCh:
 			a.cfg.AutoReceive = !a.cfg.AutoReceive
 			setChecked(a.mAutoRecv, a.cfg.AutoReceive)
 			_ = a.cfg.Save()
-		case <-a.mAutostrt.ClickedCh:
-			on := !client.AutostartEnabled()
-			if err := client.SetAutostart(on); err != nil {
-				client.Notify("hop", "Autostart konnte nicht geändert werden: "+err.Error())
-			}
-			setChecked(a.mAutostrt, client.AutostartEnabled())
 		case <-a.mSettings.ClickedCh:
 			a.openSettings()
-		case <-a.mKeyShow.ClickedCh:
-			a.keyVisible = !a.keyVisible
-			a.renderKey()
-			if a.keyVisible {
-				go func() { // hide again automatically
-					time.Sleep(20 * time.Second)
-					a.keyVisible = false
-					a.renderKey()
-				}()
-			}
-		case <-a.mKeyCopy.ClickedCh:
-			a.copySecret(a.cfg.Key, "Schlüssel kopiert")
-		case <-a.mLinkCopy.ClickedCh:
-			a.copySecret(client.PairLink(a.cfg.Server, a.cfg.Key), "Kopplungs-Link kopiert")
 		case <-a.mUpdate.ClickedCh:
 			go a.installUpdate()
 		case <-a.mUpdateCheck.ClickedCh:
@@ -270,10 +238,6 @@ func (a *app) loop() {
 			case a.checkNow <- true:
 			default:
 			}
-		case <-a.mUpdateAuto.ClickedCh:
-			a.cfg.NoUpdateCheck = !a.cfg.NoUpdateCheck
-			setChecked(a.mUpdateAuto, !a.cfg.NoUpdateCheck)
-			_ = a.cfg.Save()
 		case <-a.mQuit.ClickedCh:
 			systray.Quit()
 			return
@@ -342,45 +306,19 @@ func (a *app) popupText(it client.Item) string {
 	return client.Snippet(it.Text, 90)
 }
 
-// renderKey shows the key masked (first and last 4 characters) or in full.
-func (a *app) renderKey() {
-	if !a.cfg.Configured() {
-		a.mKey.Hide()
-		return
-	}
-	a.mKey.Show()
-	if a.keyVisible {
-		a.mKey.SetTitle("Schlüssel: " + a.cfg.Key)
-		a.mKeyShow.SetTitle("Schlüssel verbergen")
-	} else {
-		a.mKey.SetTitle("Schlüssel: " + client.MaskKey(a.cfg.Key))
-		a.mKeyShow.SetTitle("Schlüssel anzeigen")
-	}
-}
-
-// copySecret puts text into the clipboard without auto-sending it to the hop.
-func (a *app) copySecret(text, msg string) {
-	var err error
-	if ag := a.currentAgent(); ag != nil {
-		err = ag.CopyToClipboard(text)
-	} else {
-		err = client.WriteClipboard(text)
-	}
-	if err != nil {
-		client.Notify("hop", "Kopieren fehlgeschlagen: "+err.Error())
-		return
-	}
-	client.Notify("hop", msg)
-}
-
 func (a *app) restart() {
-	a.renderKey()
+	a.optionChanged()
+	a.start()
+}
+
+// optionChanged brings the tray menu and the shortcuts in line with the settings.
+func (a *app) optionChanged() {
 	setChecked(a.mAutoSend, a.cfg.AutoSend)
 	setChecked(a.mAutoRecv, a.cfg.AutoReceive)
-	setChecked(a.mPopup, !a.cfg.NoClipPopup)
-	setChecked(a.mMask, !a.cfg.ShowSecrets)
 	a.applyHotkeys()
-	a.start()
+	if ag := a.currentAgent(); ag != nil {
+		a.render(ag)
+	}
 }
 
 // applyHotkeys (re-)registers the global shortcuts from the configuration.
@@ -389,7 +327,7 @@ func (a *app) applyHotkeys() {
 		return
 	}
 	var binds []hotkey.Binding
-	sendLabel, recvLabel, histLabel := "Zwischenablage jetzt senden", "Neuesten Text in die Zwischenablage", "hop öffnen"
+	sendLabel, recvLabel, histLabel := "Zwischenablage senden", "Neuesten Text holen", "hop-Liste öffnen"
 	add := func(spec string, fn func(), label *string) {
 		if spec == "" {
 			return
@@ -400,7 +338,7 @@ func (a *app) applyHotkeys() {
 			return
 		}
 		binds = append(binds, hotkey.Binding{Combo: c, Fn: fn})
-		*label += "  (" + c.Text + ")"
+		*label += "\t" + c.Text // shown right-aligned
 	}
 	add(a.cfg.SendHotkey(), a.hotkeySend, &sendLabel)
 	add(a.cfg.ReceiveHotkey(), a.hotkeyReceive, &recvLabel)
@@ -566,9 +504,7 @@ func (a *app) openUI(dock bool) {
 		return
 	}
 	if !dock {
-		if err := client.OpenMenuWindow(a.cfg, ""); err != nil {
-			log.Print(err)
-		}
+		a.openMain("")
 		return
 	}
 	if a.useFlyout() {
@@ -583,6 +519,36 @@ func (a *app) openUI(dock bool) {
 	}
 }
 
+// openMain opens the big window, optionally on a tab.
+func (a *app) openMain(tab string) {
+	if a.useFlyout() {
+		x := url.Values{"dock": {"0"}}
+		if tab != "" {
+			x.Set("tab", tab)
+		}
+		err := winui.OpenMain(client.ClientURL(a.cfg, x), true)
+		if err == nil {
+			return
+		}
+		log.Printf("Hauptfenster: %v", err)
+	}
+	if err := client.OpenMenuWindow(a.cfg, tab); err != nil {
+		log.Print(err)
+	}
+}
+
+// onMain handles messages of the main window.
+func (a *app) onMain(m winui.Msg) {
+	switch m.Cmd {
+	case "menu":
+		a.openMain(m.Tab)
+	case "settings":
+		a.openSettings()
+	case "open", "download", "copy":
+		a.onFlyout(m)
+	}
+}
+
 // onFlyout handles clicks in the flyout list.
 func (a *app) onFlyout(m flyout.Msg) {
 	ag := a.currentAgent()
@@ -591,9 +557,7 @@ func (a *app) onFlyout(m flyout.Msg) {
 		flyout.Hide()
 	case "menu":
 		flyout.Hide()
-		if err := client.OpenMenuWindow(a.cfg, m.Tab); err != nil {
-			log.Print(err)
-		}
+		a.openMain(m.Tab)
 	case "open":
 		if u, err := url.Parse(m.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
 			flyout.Hide()
@@ -667,7 +631,12 @@ func (a *app) openSettings() {
 		client.Notify("hop", err.Error())
 		return
 	}
-	_ = client.OpenAppWindow(u, 440, 720)
+	if runtime.GOOS == "windows" && flyout.Available() {
+		if err := winui.OpenMain(u, true); err == nil {
+			return
+		}
+	}
+	_ = client.OpenAppWindow(u, 760, 760)
 }
 
 func human(n int64) string {

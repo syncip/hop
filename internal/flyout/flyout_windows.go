@@ -7,10 +7,8 @@
 package flyout
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -19,19 +17,15 @@ import (
 	"github.com/jchv/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/syncip/hop/internal/winui"
 )
 
-// Msg is a message from the page (window.chrome.webview.postMessage(JSON)).
-type Msg struct {
-	Cmd string `json:"cmd"`           // pick, pasted, copy, download, open, menu, close
-	ID  string `json:"id,omitempty"`  // item id
-	URL string `json:"url,omitempty"` // for open
-	Tab string `json:"tab,omitempty"` // for menu
-}
+// Msg is a message from the page.
+type Msg = winui.Msg
 
 var (
 	user32 = windows.NewLazySystemDLL("user32.dll")
-	dwmapi = windows.NewLazySystemDLL("dwmapi.dll")
 
 	pRegisterClassExW         = user32.NewProc("RegisterClassExW")
 	pCreateWindowExW          = user32.NewProc("CreateWindowExW")
@@ -50,14 +44,19 @@ var (
 	pIsWindowVisible          = user32.NewProc("IsWindowVisible")
 	pSystemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
 	pGetDpiForWindow          = user32.NewProc("GetDpiForWindow")
+	pGetWindowRect            = user32.NewProc("GetWindowRect")
+	pSetTimer                 = user32.NewProc("SetTimer")
+	pKillTimer                = user32.NewProc("KillTimer")
 	pLoadCursorW              = user32.NewProc("LoadCursorW")
 	pAttachThreadInput        = user32.NewProc("AttachThreadInput")
 	pGetCurrentThreadId       = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetCurrentThreadId")
-	pDwmSetWindowAttribute    = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
 const (
 	wmSize       = 0x0005
+	wmErase      = 0x0014
+	wmSetting    = 0x001A
+	wmTimer      = 0x0113
 	wmActivate   = 0x0006
 	wmClose      = 0x0010
 	wmApp        = 0x8000
@@ -70,7 +69,7 @@ const (
 	swShow       = 5
 	hwndTopmost  = ^uintptr(0)
 	swpShowWin   = 0x0040
-	baseW, baseH = 380, 580
+	baseW, baseH = 380, 600
 	margin       = 12
 )
 
@@ -241,12 +240,7 @@ func loop() {
 	inst, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
 	cls, _ := windows.UTF16PtrFromString("hopFlyout")
 	cursor, _, _ := pLoadCursorW.Call(0, 32512)
-	bgColor := uintptr(0xf3f3f3)
-	if dark() {
-		bgColor = 0x202020
-	}
-	brush, _, _ := windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateSolidBrush").Call(bgColor)
-	wc := wndClassEx{wndProc: windows.NewCallback(wndProc), instance: windows.Handle(inst), cursor: cursor, className: cls, bg: brush}
+	wc := wndClassEx{wndProc: windows.NewCallback(wndProc), instance: windows.Handle(inst), cursor: cursor, className: cls}
 	wc.size = uint32(unsafe.Sizeof(wc))
 	pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 	title, _ := windows.UTF16PtrFromString("hop")
@@ -256,17 +250,12 @@ func loop() {
 		ready <- errors.New("Fenster konnte nicht erstellt werden")
 		return
 	}
-	style(h)
+	winui.Style(h, winui.Acrylic)
 	place(h)
 
-	w := edge.NewChromium()
-	if dir, err := os.UserCacheDir(); err == nil {
-		w.DataPath = filepath.Join(dir, "hop", "flyout")
-	}
-	w.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateAllow)
-	w.MessageCallback = func(s string) {
-		var m Msg
-		if json.Unmarshal([]byte(s), &m) != nil || m.Cmd == "" {
+	w, err := winui.NewWeb(h, "flyout", func(m Msg) {
+		if m.Cmd == "retry" {
+			web.Navigate(url)
 			return
 		}
 		mu.Lock()
@@ -275,28 +264,11 @@ func loop() {
 		if f != nil {
 			go f(m)
 		}
-	}
-	if !w.Embed(h) {
-		ready <- errors.New("WebView2 nicht verfügbar")
+	})
+	if err != nil {
+		ready <- err
 		return
 	}
-	if c := w.GetController(); c != nil {
-		if c2 := c.GetICoreWebView2Controller2(); c2 != nil {
-			// same color as the page, so there is no white flash while it loads
-			bg := edge.COREWEBVIEW2_COLOR{A: 255, R: 0xf3, G: 0xf3, B: 0xf3}
-			if dark() {
-				bg = edge.COREWEBVIEW2_COLOR{A: 255, R: 0x20, G: 0x20, B: 0x20}
-			}
-			_ = c2.PutDefaultBackgroundColor(bg)
-		}
-	}
-	if s, err := w.GetSettings(); err == nil {
-		_ = s.PutAreDefaultContextMenusEnabled(false)
-		_ = s.PutAreDevToolsEnabled(os.Getenv("HOP_DEVTOOLS") != "")
-		_ = s.PutIsStatusBarEnabled(false)
-	}
-	w.Resize()
-	_ = w.Show()
 	mu.Lock()
 	hwnd, web = h, w
 	mu.Unlock()
@@ -323,6 +295,16 @@ func wndProc(h uintptr, msg uint32, wp, lp uintptr) uintptr {
 		for _, f := range q {
 			f()
 		}
+		return 0
+	case wmErase:
+		winui.Erase(h, wp)
+		return 1
+	case wmSetting:
+		if winui.ThemeChanged(lp) {
+			winui.Rethemed(h, winui.Acrylic, web, "flyout")
+		}
+	case wmTimer:
+		slideStep(h)
 		return 0
 	case wmSize:
 		if web != nil {
@@ -376,13 +358,14 @@ func show() {
 	}
 	mu.Unlock()
 	place(hwnd)
+	slideStart(hwnd)
 	shownAt = time.Now()
 	pSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, 0x1|0x2|swpShowWin) // NOSIZE|NOMOVE
 	pShowWindow.Call(hwnd, swShow)
 	ok := Activate(hwnd)
 	if debug {
 		var r rect
-		user32.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&r)))
+		pGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
 		println("show: activated", ok, "prev", prev, "rect", r.Left, r.Top, r.Right, r.Bottom, "visible", visible())
 	}
 	web.Resize()
@@ -411,43 +394,58 @@ func shellWindow(w uintptr) bool {
 	return false
 }
 
-// style: no title bar, rounded corners and a shadow, like the Windows 11 flyouts.
-func style(h uintptr) {
-	set := func(attr uint32, v uint32) {
-		pDwmSetWindowAttribute.Call(h, uintptr(attr), uintptr(unsafe.Pointer(&v)), 4)
+// The panel slides up a little when it opens, like the flyouts of the taskbar.
+const (
+	slideFor  = 180 * time.Millisecond
+	slideFrom = 36 // DIP below the final position
+)
+
+var slide struct {
+	x, y, from int32
+	start      time.Time
+}
+
+func slideStart(h uintptr) {
+	if !winui.Animations() {
+		return
 	}
-	if dark() {
-		set(20, 1) // DWMWA_USE_IMMERSIVE_DARK_MODE
+	var r rect
+	pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r)))
+	slide.x, slide.y, slide.from, slide.start = r.Left, r.Top, scaled(h, slideFrom), time.Now()
+	slideStep(h)
+	pSetTimer.Call(h, 1, 10, 0)
+}
+
+func slideStep(h uintptr) {
+	t := float64(time.Since(slide.start)) / float64(slideFor)
+	if t >= 1 {
+		t = 1
+		pKillTimer.Call(h, 1)
 	}
-	set(33, 2) // DWMWA_WINDOW_CORNER_PREFERENCE = round
-	set(2, 2)  // DWMWA_NCRENDERING_POLICY = enabled (shadow for a popup window)
+	rest := (1 - t) * (1 - t) * (1 - t) // decelerate
+	y := slide.y + int32(float64(slide.from)*rest)
+	pSetWindowPos.Call(h, 0, uintptr(slide.x), uintptr(y), 0, 0, 0x1|0x4|0x10) // NOSIZE|NOZORDER|NOACTIVATE
+}
+
+func scaled(h uintptr, v int32) int32 {
+	dpi, _, _ := pGetDpiForWindow.Call(h)
+	if dpi == 0 {
+		dpi = 96
+	}
+	return v * int32(dpi) / 96
 }
 
 // place puts the flyout into the lower right corner of the work area (above the taskbar).
 func place(h uintptr) {
 	var wa rect
 	pSystemParametersInfoW.Call(0x0030, 0, uintptr(unsafe.Pointer(&wa)), 0) // SPI_GETWORKAREA
-	dpi, _, _ := pGetDpiForWindow.Call(h)
-	if dpi == 0 {
-		dpi = 96
-	}
-	sc := func(v int32) int32 { return v * int32(dpi) / 96 }
+	sc := func(v int32) int32 { return scaled(h, v) }
 	w, hh := sc(baseW), sc(baseH)
 	if max := wa.Bottom - wa.Top - 2*sc(margin); hh > max {
 		hh = max
 	}
 	x, y := wa.Right-w-sc(margin), wa.Bottom-hh-sc(margin)
 	pSetWindowPos.Call(h, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(hh), 0x4|0x10) // NOZORDER|NOACTIVATE
-}
-
-func dark() bool {
-	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
-	if err != nil {
-		return false
-	}
-	defer k.Close()
-	v, _, err := k.GetIntegerValue("AppsUseLightTheme")
-	return err == nil && v == 0
 }
 
 // Visible reports whether the flyout is open.

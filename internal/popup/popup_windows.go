@@ -7,12 +7,15 @@ package popup
 
 import (
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/syncip/hop/internal/winui"
 )
 
 var (
@@ -38,6 +41,7 @@ var (
 	pInvalidateRect             = user32.NewProc("InvalidateRect")
 	pSystemParametersInfoW      = user32.NewProc("SystemParametersInfoW")
 	pGetDpiForWindow            = user32.NewProc("GetDpiForWindow")
+	pIsWindowVisible            = user32.NewProc("IsWindowVisible")
 	pLoadCursorW                = user32.NewProc("LoadCursorW")
 	pCreateSolidBrush           = gdi32.NewProc("CreateSolidBrush")
 	pDeleteObject               = gdi32.NewProc("DeleteObject")
@@ -45,8 +49,7 @@ var (
 	pSelectObject               = gdi32.NewProc("SelectObject")
 	pSetTextColor               = gdi32.NewProc("SetTextColor")
 	pSetBkMode                  = gdi32.NewProc("SetBkMode")
-	pCreateRoundRectRgn         = gdi32.NewProc("CreateRoundRectRgn")
-	pSetWindowRgn               = user32.NewProc("SetWindowRgn")
+	pDrawIconEx                 = user32.NewProc("DrawIconEx")
 )
 
 const (
@@ -73,8 +76,10 @@ const (
 	dtEditControl = 0x2000
 	timerHide     = 1
 	timerFade     = 2
+	timerSlide    = 3
+	slideFor      = 180 * time.Millisecond
 	visibleFor    = 2600 * time.Millisecond
-	baseW, baseH  = 340, 76
+	baseW, baseH  = 360, 84
 )
 
 type rect struct{ Left, Top, Right, Bottom int32 }
@@ -114,13 +119,17 @@ type wndClassEx struct {
 }
 
 var (
-	once    sync.Once
-	ready   = make(chan uintptr, 1)
-	hwnd    uintptr
-	mu      sync.Mutex
-	curT    string
-	curB    string
-	alpha   = 0
+	once  sync.Once
+	ready = make(chan uintptr, 1)
+	hwnd  uintptr
+	mu    sync.Mutex
+	curT  string
+	curB  string
+	alpha = 0
+	slide struct { // position and start of the opening animation
+		x, y  int32
+		start time.Time
+	}
 	onClick func()
 )
 
@@ -151,7 +160,7 @@ func rgb(r, g, b byte) uintptr { return uintptr(r) | uintptr(g)<<8 | uintptr(b)<
 func loop() {
 	runtime.LockOSThread()
 	cls, _ := syscall.UTF16PtrFromString("hopPopup")
-	cursor, _, _ := pLoadCursorW.Call(0, 32649 /* IDC_HAND */)
+	cursor, _, _ := pLoadCursorW.Call(0, 32512 /* IDC_ARROW */)
 	wc := wndClassEx{lpfnWndProc: syscall.NewCallback(wndProc), lpszClassName: cls, hCursor: cursor}
 	wc.cbSize = uint32(unsafe.Sizeof(wc))
 	if r, _, _ := pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
@@ -194,8 +203,19 @@ func place(h uintptr) {
 	m := int32(12 * s)
 	x, y := wa.Right-w-m, wa.Bottom-ht-m
 	pSetWindowPos.Call(h, hwndTopmost, uintptr(x), uintptr(y), uintptr(w), uintptr(ht), swpNoActivate|swpShowWindow)
-	rgn, _, _ := pCreateRoundRectRgn.Call(0, 0, uintptr(w+1), uintptr(ht+1), uintptr(16*s), uintptr(16*s))
-	pSetWindowRgn.Call(h, rgn, 1) // the window owns the region from now on
+	slide.x, slide.y = x, y
+}
+
+// step moves the popup in from the right edge of the screen, like Windows notifications.
+func step(h uintptr) {
+	t := float64(time.Since(slide.start)) / float64(slideFor)
+	if t >= 1 {
+		t = 1
+		pKillTimer.Call(h, timerSlide)
+	}
+	rest := (1 - t) * (1 - t) * (1 - t)
+	pSetWindowPos.Call(h, 0, uintptr(slide.x+int32(48*scale(h)*rest)), uintptr(slide.y), 0, 0, 0x1|0x4|swpNoActivate) // NOSIZE|NOZORDER
+	setAlpha(h, int(255*(1-rest)))
 }
 
 func setAlpha(h uintptr, a int) {
@@ -207,14 +227,25 @@ func wndProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 	switch m {
 	case wmShow:
 		pKillTimer.Call(h, timerFade)
-		setAlpha(h, 245)
-		place(h)
+		winui.Style(h, 0)
+		if v, _, _ := pIsWindowVisible.Call(h); v == 0 && winui.Animations() {
+			setAlpha(h, 0)
+			place(h)
+			slide.start = time.Now()
+			step(h)
+			pSetTimer.Call(h, timerSlide, 10, 0)
+		} else {
+			setAlpha(h, 255)
+			place(h)
+		}
 		pShowWindow.Call(h, swShowNoAct)
 		pInvalidateRect.Call(h, 0, 1)
 		pSetTimer.Call(h, timerHide, uintptr(visibleFor.Milliseconds()), 0)
 		return 0
 	case wmTimer:
 		switch wp {
+		case timerSlide:
+			step(h)
 		case timerHide:
 			pKillTimer.Call(h, timerHide)
 			pSetTimer.Call(h, timerFade, 16, 0)
@@ -246,8 +277,11 @@ func wndProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 	return r
 }
 
+// Segoe UI Variable exists since Windows 11; GDI falls back to Segoe UI.
+const fontFace = "Segoe UI Variable Text"
+
 func font(size float64, weight int) uintptr {
-	face, _ := syscall.UTF16PtrFromString("Segoe UI")
+	face, _ := syscall.UTF16PtrFromString(fontFace)
 	f, _, _ := pCreateFontW.Call(uintptr(int32(-size)), 0, 0, 0, uintptr(weight), 0, 0, 0, 1 /* DEFAULT_CHARSET */, 0, 0, 5 /* CLEARTYPE_QUALITY */, 0, uintptr(unsafe.Pointer(face)))
 	return f
 }
@@ -259,34 +293,45 @@ func paint(h uintptr) {
 	s := scale(h)
 	w, ht := int32(baseW*s), int32(baseH*s)
 
-	bg, _, _ := pCreateSolidBrush.Call(rgb(0x1c, 0x1a, 0x27))
+	surface, text, sub := rgb(0xf9, 0xf9, 0xf9), rgb(0x1b, 0x1b, 0x1b), rgb(0x5f, 0x5f, 0x5f)
+	if winui.Dark() {
+		surface, text, sub = rgb(0x2c, 0x2c, 0x2c), rgb(0xff, 0xff, 0xff), rgb(0xcf, 0xcf, 0xcf)
+	}
+	bg, _, _ := pCreateSolidBrush.Call(surface)
 	full := rect{0, 0, w, ht}
 	pFillRect.Call(dc, uintptr(unsafe.Pointer(&full)), bg)
 	pDeleteObject.Call(bg)
-	accent, _, _ := pCreateSolidBrush.Call(rgb(0x8b, 0x73, 0xff))
-	bar := rect{0, 0, int32(5 * s), ht}
-	pFillRect.Call(dc, uintptr(unsafe.Pointer(&bar)), accent)
-	pDeleteObject.Call(accent)
+	size := int(32 * s)
+	pDrawIconEx.Call(dc, uintptr(int32(16*s)), uintptr(int32(16*s)), winui.Icon(size), uintptr(size), uintptr(size), 0, 0, 3 /* DI_NORMAL */)
 
 	mu.Lock()
 	title, body := curT, curB
 	mu.Unlock()
 	pSetBkMode.Call(dc, 1 /* TRANSPARENT */)
-	pad := int32(16 * s)
+	pad := int32(64 * s)
 
-	ft := font(15*s, 600)
+	ft := font(14*s, 600)
 	old, _, _ := pSelectObject.Call(dc, ft)
-	pSetTextColor.Call(dc, rgb(0xff, 0xff, 0xff))
-	tr := rect{pad, int32(10 * s), w - int32(12*s), int32(32 * s)}
+	pSetTextColor.Call(dc, text)
+	tr := rect{pad, int32(13 * s), w - int32(16*s), int32(33 * s)}
 	t16, _ := syscall.UTF16FromString(title)
 	pDrawTextW.Call(dc, uintptr(unsafe.Pointer(&t16[0])), uintptr(len(t16)-1), uintptr(unsafe.Pointer(&tr)), dtSingleLine|dtEndEllipsis|dtNoPrefix)
 
-	fb := font(13*s, 400)
+	fb := font(12*s, 400)
 	pSelectObject.Call(dc, fb)
-	pSetTextColor.Call(dc, rgb(0xc9, 0xc6, 0xd9))
-	br := rect{pad, int32(33 * s), w - int32(12*s), ht - int32(8*s)}
-	b16, _ := syscall.UTF16FromString(body)
-	pDrawTextW.Call(dc, uintptr(unsafe.Pointer(&b16[0])), uintptr(len(b16)-1), uintptr(unsafe.Pointer(&br)), dtWordBreak|dtEndEllipsis|dtNoPrefix|dtEditControl)
+	pSetTextColor.Call(dc, sub)
+	br := rect{pad, int32(34 * s), w - int32(16*s), int32(68 * s)}
+	// one long text wraps; a second line (the sender) always stays visible
+	flags := uintptr(dtWordBreak | dtEndEllipsis | dtNoPrefix | dtEditControl)
+	lines := strings.SplitN(body, "\n", 2)
+	if len(lines) == 2 {
+		flags = dtSingleLine | dtEndEllipsis | dtNoPrefix
+	}
+	for _, l := range lines {
+		l16, _ := syscall.UTF16FromString(strings.TrimSpace(l))
+		pDrawTextW.Call(dc, uintptr(unsafe.Pointer(&l16[0])), uintptr(len(l16)-1), uintptr(unsafe.Pointer(&br)), flags)
+		br.Top += int32(17 * s)
+	}
 
 	pSelectObject.Call(dc, old)
 	pDeleteObject.Call(ft)
