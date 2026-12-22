@@ -427,7 +427,11 @@ func (a *app) hotkeySend() {
 		return
 	}
 	if it == nil && !a.cfg.NoClipPopup { // already sent by automatic sync a moment ago
-		client.NotifyClip("An hop gesendet", "bereits übertragen")
+		if online, _ := ag.Status(); online {
+			client.NotifyClip("An hop gesendet", "bereits übertragen")
+		} else {
+			client.NotifyClip("hop ist offline", "Wird gesendet, sobald der Server erreichbar ist")
+		}
 	}
 }
 

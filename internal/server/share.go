@@ -52,7 +52,7 @@ var sharePage = template.Must(template.New("share").Parse(`<!doctype html>
 
 // shareItem looks up the shared item. On failure it returns the HTTP status to answer with.
 func (s *Server) shareItem(r *http.Request) (*store.Item, int) {
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.fails.blocked(ip) {
 		return nil, http.StatusTooManyRequests
 	}

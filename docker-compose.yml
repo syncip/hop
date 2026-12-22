@@ -27,6 +27,11 @@ services:
       HOP_MAX_TTL: "${HOP_MAX_TTL:-${WURMLOCH_MAX_TTL:-0}}"
       HOP_MAX_FILE_MB: "${HOP_MAX_FILE_MB:-${WURMLOCH_MAX_FILE_MB:-500}}"
       HOP_MAX_ITEMS: "${HOP_MAX_ITEMS:-${WURMLOCH_MAX_ITEMS:-300}}"
+      # Speicherplatz pro Nutzer (-1 = 10 x maximale Dateigröße, 0 = unbegrenzt) und Reserve auf der Platte
+      HOP_MAX_USER_MB: "${HOP_MAX_USER_MB:--1}"
+      HOP_MIN_FREE_MB: "${HOP_MIN_FREE_MB:-1024}"
+      # Nur nötig bei einem Reverse-Proxy mit öffentlicher Adresse (Cloudflare ist schon bekannt)
+      HOP_TRUSTED_PROXIES: "${HOP_TRUSTED_PROXIES:-}"
     volumes:
       - wurmloch-data:/data
 

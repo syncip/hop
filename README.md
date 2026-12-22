@@ -114,7 +114,7 @@ Einfach die Server-Adresse im Browser öffnen. Text eingeben oder einfügen, Dat
 Jeder Inhalt hat eine Symbolleiste: **Kopieren** (bzw. Herunterladen), **Teilen** (öffentlicher Link), **Bearbeiten** (Text ändern mit Strg+Enter speichern, Esc bricht ab – bzw. Datei umbenennen) und **Löschen**.
 
 ### Windows / Linux (Tray)
-Das hop-Symbol im Infobereich zeigt den Verbindungsstatus. Kopierter Text wird automatisch geteilt, empfangener Text landet automatisch in der Zwischenablage.
+Das hop-Symbol im Infobereich zeigt den Verbindungsstatus. Kopierter Text wird automatisch geteilt, empfangener Text landet automatisch in der Zwischenablage. Ist der Server gerade nicht erreichbar, sendet hop kopierte Texte nach, sobald die Verbindung wieder steht (solange hop läuft), und übernimmt den neuesten verpassten Text.
 
 - **Linksklick** auf das Symbol (oder **Win+Alt+V**) öffnet die **hop-Liste** – unter Windows als schlankes Panel unten rechts, aufgebaut wie der Windows-Zwischenablageverlauf (Win+V): Karten mit Text, Bildern, Videos und Link-Vorschau, oben die Suche und die Zahl der Geräte online. **Klick auf eine Karte fügt sie in das Programm ein, aus dem du gekommen bist** (per Tastenkürzel geöffnet) bzw. kopiert sie. **⋯** an jeder Karte: nur kopieren, teilen, bearbeiten, löschen. Ein Klick daneben oder Esc schließt die Liste. Dateien hineinziehen, mit Strg+V einfügen oder über **+** wählen. **☰** öffnet das große Menü-Fenster mit Senden, Suche, Geräten, Verbinden und Einstellungen. (Unter Linux erscheint die Liste als kleines App-Fenster.)
 - **Rechtsklick** öffnet das Menü: Mini-Fenster oder großes Menü öffnen, Zwischenablage/Dateien senden, die letzten 10 Inhalte kopieren bzw. herunterladen, Auto-Sync, Popup und Autostart umschalten.
@@ -209,11 +209,16 @@ Schlüssel verloren oder ein Gerät verloren? `reset` erzeugt einen neuen Schlü
 | `HOP_MAX_TTL` | `0` | Längste wählbare Lebensdauer; `0` = unbegrenzt („nie löschen“ wählbar) |
 | `HOP_MAX_FILE_MB` | `500` | Maximale Dateigröße |
 | `HOP_MAX_ITEMS` | `300` | Maximale Anzahl Inhalte pro Nutzer (älteste fliegen raus) |
+| `HOP_MAX_USER_MB` | 10 × `HOP_MAX_FILE_MB` | Speicherplatz pro Nutzer; `0` = unbegrenzt. Ist er voll, werden neue Dateien abgelehnt (Texte gehen immer) |
+| `HOP_MIN_FREE_MB` | `1024` | So viel bleibt auf der Platte frei – vorher werden Dateien abgelehnt; `0` = nicht prüfen |
+| `HOP_TRUSTED_PROXIES` | – | Weitere Reverse-Proxys mit öffentlicher Adresse (Adressen/Netze, mit Komma getrennt) |
 | `HOP_DATA` | `/var/lib/hop` | Datenverzeichnis |
 
 Alte `WURMLOCH_*`-Variablen werden weiterhin gelesen. Logs: `journalctl -u hop -f` · Deinstallieren: `curl -fsSL …/install-server.sh | sudo bash -s -- --uninstall`
 
-Eigener Reverse-Proxy (nginx, Traefik …): auf `127.0.0.1:7420` weiterleiten, WebSockets für `/api/v1/ws` erlauben, Upload-Limit hochsetzen (nginx: `client_max_body_size 500m;`) und `HOP_PUBLIC_URL` setzen.
+Eigener Reverse-Proxy (nginx, Traefik …): auf `127.0.0.1:7420` weiterleiten, WebSockets für `/api/v1/ws` erlauben, Upload-Limit hochsetzen (nginx: `client_max_body_size 500m;`) und `HOP_PUBLIC_URL` setzen. Der Proxy muss `X-Forwarded-For` mitschicken (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`), damit die Sperre nach Fehlversuchen nur den Verursacher trifft. Proxys mit privater Adresse und Cloudflare (Proxy oder Tunnel) werden automatisch erkannt.
+
+> **Cloudflare:** In den Tarifen Free und Pro nimmt Cloudflare höchstens 100 MB pro Upload an, unabhängig von `HOP_MAX_FILE_MB`.
 
 ---
 

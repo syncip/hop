@@ -23,6 +23,7 @@ import (
 
 var (
 	ErrNotFound  = errors.New("nicht gefunden")
+	ErrQuota     = errors.New("Speicherplatz des Nutzers ist voll")
 	ErrLastAdmin = errors.New("der letzte Admin kann nicht entfernt werden")
 )
 
@@ -369,9 +370,21 @@ func (s *Store) DeleteDevice(userID, deviceID string) error {
 
 func (s *Store) NewItemID() string { return newID() }
 
-func (s *Store) AddItem(it *Item, maxItems int) (removed []string, err error) {
+// AddItem stores an item. With maxBytes > 0 it fails with ErrQuota if the user's items would exceed that size.
+func (s *Store) AddItem(it *Item, maxItems int, maxBytes int64) (removed []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if maxBytes > 0 {
+		sum := it.Size
+		for _, x := range s.st.Items {
+			if x.UserID == it.UserID {
+				sum += x.Size
+			}
+		}
+		if sum > maxBytes {
+			return nil, ErrQuota
+		}
+	}
 	s.st.Items[it.ID] = it
 	// Enforce the per-user item limit by dropping the oldest items.
 	if maxItems > 0 {

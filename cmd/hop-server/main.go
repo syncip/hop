@@ -98,6 +98,9 @@ func main() {
 	maxTTL := fs.Duration("max-ttl", mustDur(env("HOP_MAX_TTL", "0")), "Maximale Lebensdauer, 0 = unbegrenzt/„nie löschen“ erlaubt (HOP_MAX_TTL)")
 	maxFile := fs.Int64("max-file-mb", mustInt(env("HOP_MAX_FILE_MB", "500")), "Maximale Dateigröße in MB (HOP_MAX_FILE_MB)")
 	maxItems := fs.Int("max-items", int(mustInt(env("HOP_MAX_ITEMS", "300"))), "Maximale Anzahl Inhalte pro Nutzer (HOP_MAX_ITEMS)")
+	maxUser := fs.Int64("max-user-mb", mustInt(env("HOP_MAX_USER_MB", "-1")), "Speicherplatz pro Nutzer in MB, 0 = unbegrenzt, -1 = das Zehnfache der maximalen Dateigröße (HOP_MAX_USER_MB)")
+	minFree := fs.Int64("min-free-mb", mustInt(env("HOP_MIN_FREE_MB", "1024")), "So viel MB müssen auf der Platte frei bleiben, 0 = nicht prüfen (HOP_MIN_FREE_MB)")
+	proxies := fs.String("trusted-proxies", env("HOP_TRUSTED_PROXIES", ""), "Weitere vertrauenswürdige Reverse-Proxys (Adressen/Netze, mit Komma getrennt); private Adressen und Cloudflare sind schon enthalten (HOP_TRUSTED_PROXIES)")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, usage)
 		fs.PrintDefaults()
@@ -106,8 +109,16 @@ func main() {
 	switch cmd {
 	case "serve":
 		_ = fs.Parse(args)
+		trusted, err := server.ParseProxies(*proxies)
+		if err != nil {
+			log.Fatalf("HOP_TRUSTED_PROXIES: %v", err)
+		}
+		if *maxUser < 0 {
+			*maxUser = 10 * *maxFile
+		}
 		serve(server.Config{Listen: *listen, DataDir: *data, PublicURL: *public, TTL: *ttl, MaxTTL: *maxTTL,
-			MaxFile: *maxFile << 20, MaxText: 1 << 20, MaxItems: *maxItems})
+			MaxFile: *maxFile << 20, MaxText: 1 << 20, MaxItems: *maxItems,
+			MaxUser: *maxUser << 20, MinFree: *minFree << 20, TrustedProxies: trusted})
 	case "user", "users":
 		if len(args) == 0 {
 			fs.Usage()

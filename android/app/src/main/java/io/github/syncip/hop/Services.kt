@@ -23,7 +23,9 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 const val CH_SYNC = "sync"
 const val CH_INCOMING = "incoming"
@@ -63,6 +65,10 @@ fun Context.download(api: Api, item: Item) {
 class SyncService : Service() {
     private var live: Live? = null
     private lateinit var api: Api
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** Creation time of the newest item seen so far; null until the list was loaded once. */
+    private var newestSeen: Instant? = null
 
     companion object {
         private const val NOTIF_ID = 1
@@ -87,8 +93,14 @@ class SyncService : Service() {
         )
         live = Live(api) { ev ->
             when (ev) {
-                is LiveEvent.State -> update(if (ev.online) "Verbunden" else "Offline – verbinde erneut …")
-                is LiveEvent.Added -> onItem(ev.item)
+                is LiveEvent.State -> {
+                    update(if (ev.online) "Verbunden" else "Offline – verbinde erneut …")
+                    if (ev.online) catchUp()
+                }
+                is LiveEvent.Added -> {
+                    newestSeen = maxOf(newestSeen ?: ev.item.created, ev.item.created)
+                    onItem(ev.item)
+                }
                 else -> {}
             }
         }.also { it.start() }
@@ -129,8 +141,18 @@ class SyncService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        scope.cancel()
         live?.stop()
         super.onDestroy()
+    }
+
+    /** Takes over the newest text if it arrived while the connection was down. */
+    private fun catchUp() = scope.launch {
+        val items = runCatching { api.items() }.getOrNull() ?: return@launch
+        val seen = newestSeen
+        newestSeen = listOfNotNull(seen, items.maxOfOrNull { it.created }, Instant.EPOCH).max()
+        val text = items.filter { it.isText }.maxByOrNull { it.created } ?: return@launch
+        if (seen != null && text.created > seen) onItem(text)
     }
 
     private fun onItem(item: Item) {

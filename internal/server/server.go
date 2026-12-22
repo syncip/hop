@@ -14,8 +14,8 @@ import (
 	"io/fs"
 	"log"
 	"mime"
-	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -45,6 +45,11 @@ type Config struct {
 	MaxFile   int64         // bytes
 	MaxText   int           // bytes
 	MaxItems  int           // per user
+	MaxUser   int64         // bytes all items of a user may take; 0 = unlimited
+	MinFree   int64         // bytes that uploads must leave free on the disk; 0 = no check
+	// TrustedProxies may name the real client address in addition to private
+	// addresses and Cloudflare, see clientIP.
+	TrustedProxies []netip.Prefix
 }
 
 type Server struct {
@@ -164,14 +169,6 @@ type handlerFunc func(w http.ResponseWriter, r *http.Request, c *reqCtx)
 
 var deviceIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{4,64}$`)
 
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
 func tokenFrom(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		return strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
@@ -180,7 +177,7 @@ func tokenFrom(r *http.Request) string {
 }
 
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, token, deviceID, devName, platform string) (*reqCtx, bool) {
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.fails.blocked(ip) {
 		httpError(w, http.StatusTooManyRequests, "zu viele Fehlversuche, bitte später erneut versuchen")
 		return nil, false
@@ -419,6 +416,7 @@ func (s *Server) serverInfo() map[string]any {
 		"max_file":  s.cfg.MaxFile,
 		"max_text":  s.cfg.MaxText,
 		"max_items": s.cfg.MaxItems,
+		"max_user":  s.cfg.MaxUser,
 	}
 }
 
@@ -595,7 +593,7 @@ func (s *Server) handleAddText(w http.ResponseWriter, r *http.Request, c *reqCtx
 	it.Text = req.Text
 	it.Size = int64(len(req.Text))
 	it.Mime = "text/plain"
-	removed, err := s.st.AddItem(it, s.cfg.MaxItems)
+	removed, err := s.st.AddItem(it, s.cfg.MaxItems, 0) // texts are small and always welcome
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -621,6 +619,10 @@ func (s *Server) handleAddFile(w http.ResponseWriter, r *http.Request, c *reqCtx
 		httpError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Datei zu groß (max. %d MB)", s.cfg.MaxFile>>20))
 		return
 	}
+	if err := s.checkSpace(c.user.ID, r.ContentLength); err != nil {
+		s.spaceError(w, err)
+		return
+	}
 	name := sanitizeFileName(r.URL.Query().Get("name"))
 	it := s.newItem(c, "file", s.expiry(r.URL.Query().Get("ttl"), c.user))
 	it.FileName = name
@@ -636,13 +638,15 @@ func (s *Server) handleAddFile(w http.ResponseWriter, r *http.Request, c *reqCtx
 		httpError(w, http.StatusInternalServerError, "Datei kann nicht gespeichert werden")
 		return
 	}
-	n, err := io.Copy(f, http.MaxBytesReader(w, r.Body, s.cfg.MaxFile))
+	n, err := io.Copy(f, &diskReader{r: http.MaxBytesReader(w, r.Body, s.cfg.MaxFile), check: func() error { return s.checkDisk(0) }})
 	cerr := f.Close()
 	if err != nil || cerr != nil {
 		_ = os.Remove(tmp)
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
 			httpError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Datei zu groß (max. %d MB)", s.cfg.MaxFile>>20))
+		} else if errors.Is(err, errDiskFull) {
+			s.spaceError(w, err)
 		} else {
 			httpError(w, http.StatusBadRequest, "Upload abgebrochen")
 		}
@@ -654,9 +658,13 @@ func (s *Server) handleAddFile(w http.ResponseWriter, r *http.Request, c *reqCtx
 		return
 	}
 	it.Size = n
-	removed, err := s.st.AddItem(it, s.cfg.MaxItems)
+	removed, err := s.st.AddItem(it, s.cfg.MaxItems, s.cfg.MaxUser)
 	if err != nil {
 		_ = os.Remove(final)
+		if errors.Is(err, store.ErrQuota) {
+			s.spaceError(w, err)
+			return
+		}
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
